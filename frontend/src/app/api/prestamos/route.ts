@@ -45,9 +45,12 @@ export async function POST(request: NextRequest) {
     const idPrestamo = result.rows[0].id_prestamo;
 
     for (const item of items) {
+      // El cliente envía "cantidad_entregada" (y el flujo de docente "cantidad"):
+      // se aceptan ambos nombres y se descarta cualquier valor inválido.
+      const cant = Math.max(1, Number(item.cantidad_entregada ?? item.cantidad ?? 1) || 1);
       await pool.query(
         "INSERT INTO detalles_prestamo (id_prestamo, id_activo, cantidad_entregada) VALUES ($1, $2, $3)",
-        [idPrestamo, item.id_activo, item.cantidad || 1]
+        [idPrestamo, item.id_activo, cant]
       );
     }
 

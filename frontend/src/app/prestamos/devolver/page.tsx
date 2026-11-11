@@ -71,11 +71,20 @@ export default function DevolverPage() {
 
   async function confirmar() {
     if (!seleccionado) return;
-    const items = detalles.map(d => ({
-      id_detalle: d.id_detalle,
-      observacion: devueltos.has(d.id_detalle) ? (observacionesPerItem[d.id_detalle] || null) : null,
-      estado_final: estados[d.id_detalle] || "disponible",
-    }));
+    if (devueltos.size === 0) {
+      alert("Marcá al menos un material para registrar la devolución.");
+      return;
+    }
+    // Solo se envían los materiales marcados. Antes se mandaban todos y el
+    // servidor los daba por devueltos, cerrando el préstamo completo aunque
+    // fuera una devolución parcial.
+    const items = detalles
+      .filter(d => devueltos.has(d.id_detalle))
+      .map(d => ({
+        id_detalle: d.id_detalle,
+        observacion: observacionesPerItem[d.id_detalle] || null,
+        estado_final: estados[d.id_detalle] || "disponible",
+      }));
     setProceso({ open: true, step: 0, hash: null, error: null });
     timeoutsRef.current.push(
       setTimeout(() => setProceso(p => ({ ...p, step: 1 })), 3000),

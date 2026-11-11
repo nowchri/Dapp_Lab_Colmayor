@@ -107,7 +107,17 @@ CREATE TABLE IF NOT EXISTS registro_blockchain (
   id_activo     uuid,
   monitor_hash  text,
   estado        text,
-  ubicacion     text
+  ubicacion     text,
+  -- 1 = fórmula original (no liga los IDs) · 2 = incluye los IDs en el hash
+  hash_version  smallint NOT NULL DEFAULT 1
+);
+
+-- ---------- Intentos de login (bloqueo distribuido, no en memoria) ----------
+CREATE TABLE IF NOT EXISTS intentos_login (
+  correo          text PRIMARY KEY,
+  intentos        int NOT NULL DEFAULT 0,
+  bloqueado_hasta timestamptz,
+  actualizado     timestamptz NOT NULL DEFAULT now()
 );
 
 -- ---------- Sesiones y notificaciones ----------

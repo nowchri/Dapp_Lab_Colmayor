@@ -19,7 +19,14 @@ export async function GET(request: NextRequest) {
       getCadena(page, limit, q),
       verificarCadena(),
     ]);
-    return NextResponse.json({ ...cadena, cadena_ok: verif.ok, total_eslabones: verif.registros });
+    return NextResponse.json({
+      ...cadena,
+      cadena_ok: verif.ok,
+      total_eslabones: verif.registros,
+      // Diagnóstico: qué eslabón y por qué (encadenamiento o contenido alterado)
+      roto_en: verif.rotoEn ?? null,
+      motivo: verif.motivo ?? null,
+    });
   } catch (error: any) {
     console.error("[blockchain/cadena]", error.message);
     return NextResponse.json({ error: "Error al consultar la cadena" }, { status: 500 });

@@ -83,13 +83,28 @@ if (origenUrl) {
     const { rows } = await destino.query(`SELECT count(*)::int AS n FROM "${t}"`);
     const n = rows[0].n;
     const base = manifest.tablas[t]?.filas ?? null;
-    // Las sesiones caducan y se limpian solas: su número no es comparable.
+    // Las sesiones caducan y se limpian solas. Las suscripciones push se crean
+    // por dispositivo y se podan solas cuando el navegador invalida el endpoint
+    // (410/404), así que su número puede bajar sin que se haya perdido nada.
+    // El registro_blockchain es un libro vivo: puede reiniciarse al depurar
+    // datos de prueba, así que su tamaño no se compara contra el manifest
+    // (su integridad sí se verifica abajo).
     const efimera = t === "sesiones";
+    const volatil = t === "push_suscripciones";
+    const libro = t === "registro_blockchain";
     // Después de la migración las filas solo pueden crecer (préstamos nuevos);
     // si hay menos que en el dump, se perdió información.
-    const ok = efimera || base === null || n >= base;
+    const ok = efimera || volatil || libro || base === null || n >= base;
     if (!ok) fallos++;
-    const estado = efimera ? "· efímera" : ok ? "✓" : "✗ faltan datos";
+    const estado = efimera
+      ? "· efímera"
+      : volatil
+        ? "· volátil"
+        : libro
+          ? "· registro"
+          : ok
+            ? "✓"
+            : "✗ faltan datos";
     console.log(
       `${t.padEnd(22)} ${String(n).padStart(6)}  ${String(base ?? "—").padStart(8)}  ${estado}`
     );

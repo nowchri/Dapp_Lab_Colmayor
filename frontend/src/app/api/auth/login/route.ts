@@ -3,10 +3,65 @@ import { getPool } from "@/lib/db";
 import bcrypt from "bcryptjs";
 import { crearSesion, limpiarSesionesVencidas } from "@/lib/auth";
 
-// Límite de intentos fallidos por correo (solo admin/monitor)
-const intentos = new Map<string, { count: number; bloqueadoHasta: number }>();
+// Límite de intentos fallidos por correo (solo admin/monitor).
+// Se guarda en la tabla `intentos_login` para que valga en cualquier instancia
+// del servidor (serverless) y sobreviva a un reinicio. Si la tabla no existe
+// todavía, cae a un respaldo en memoria sin romper el login.
 const MAX_INTENTOS = 5;
 const BLOQUEO_MS = 15 * 60 * 1000;
+
+type Intento = { intentos: number; bloqueado_hasta: Date | string | null };
+
+const respaldo = new Map<string, Intento>();
+let usaTabla = true;
+
+async function leerIntento(email: string): Promise<Intento> {
+  if (usaTabla) {
+    try {
+      const r = await getPool().query(
+        "SELECT intentos, bloqueado_hasta FROM intentos_login WHERE correo = $1",
+        [email]
+      );
+      return r.rows[0] ?? { intentos: 0, bloqueado_hasta: null };
+    } catch {
+      usaTabla = false;
+      console.warn("[login] intentos_login no disponible; respaldo en memoria");
+    }
+  }
+  return respaldo.get(email) ?? { intentos: 0, bloqueado_hasta: null };
+}
+
+async function guardarIntento(email: string, intentos: number, bloqueadoHasta: Date | null) {
+  if (usaTabla) {
+    try {
+      await getPool().query(
+        `INSERT INTO intentos_login (correo, intentos, bloqueado_hasta, actualizado)
+         VALUES ($1, $2, $3, now())
+         ON CONFLICT (correo) DO UPDATE
+           SET intentos = EXCLUDED.intentos,
+               bloqueado_hasta = EXCLUDED.bloqueado_hasta,
+               actualizado = now()`,
+        [email, intentos, bloqueadoHasta]
+      );
+      return;
+    } catch {
+      usaTabla = false;
+    }
+  }
+  respaldo.set(email, { intentos, bloqueado_hasta: bloqueadoHasta });
+}
+
+async function limpiarIntento(email: string) {
+  if (usaTabla) {
+    try {
+      await getPool().query("DELETE FROM intentos_login WHERE correo = $1", [email]);
+      return;
+    } catch {
+      usaTabla = false;
+    }
+  }
+  respaldo.delete(email);
+}
 
 function setCookies(res: NextResponse, sid: string, user: { id_perfil: string; rol: string }) {
   res.cookies.set("session", sid, { httpOnly: true, path: "/", maxAge: 30 * 60, sameSite: "lax" });
@@ -39,12 +94,6 @@ export async function POST(request: NextRequest) {
 
     // ── Admin/Monitor: contraseña obligatoria ──
     if (esPrivilegiado) {
-      const registro = intentos.get(email);
-      if (registro && Date.now() < registro.bloqueadoHasta) {
-        const min = Math.ceil((registro.bloqueadoHasta - Date.now()) / 60000);
-        return NextResponse.json({ error: `Demasiados intentos. Probá de nuevo en ${min} min.` }, { status: 429 });
-      }
-
       // Primer ingreso: aún no tiene contraseña asignada → sesión + crear contraseña
       if (!user.password_hash) {
         primerIngreso = true;
@@ -54,18 +103,29 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ error: "Tu cuenta requiere contraseña", requiere_password: true }, { status: 400 });
         }
 
+        const reg = await leerIntento(email);
+        const hasta = reg.bloqueado_hasta ? new Date(reg.bloqueado_hasta).getTime() : 0;
+
+        if (hasta > Date.now()) {
+          const min = Math.ceil((hasta - Date.now()) / 60000);
+          return NextResponse.json({ error: `Demasiados intentos. Probá de nuevo en ${min} min.` }, { status: 429 });
+        }
+
+        // Si el bloqueo ya expiró, el contador vuelve a cero.
+        const previos = hasta > 0 ? 0 : reg.intentos;
+
         // Verificar contraseña
         const ok = await bcrypt.compare(String(password), user.password_hash);
         if (!ok) {
-          const prev = intentos.get(email) || { count: 0, bloqueadoHasta: 0 };
-          const nuevo = { count: prev.count + 1, bloqueadoHasta: prev.count + 1 >= MAX_INTENTOS ? Date.now() + BLOQUEO_MS : 0 };
-          intentos.set(email, nuevo);
-          if (nuevo.bloqueadoHasta > 0) {
+          const nuevo = previos + 1;
+          const bloquearHasta = nuevo >= MAX_INTENTOS ? new Date(Date.now() + BLOQUEO_MS) : null;
+          await guardarIntento(email, nuevo, bloquearHasta);
+          if (bloquearHasta) {
             return NextResponse.json({ error: `Demasiados intentos fallidos. Cuenta bloqueada 15 min.` }, { status: 429 });
           }
-          return NextResponse.json({ error: `Contraseña incorrecta. Quedan ${MAX_INTENTOS - nuevo.count} intentos.` }, { status: 401 });
+          return NextResponse.json({ error: `Contraseña incorrecta. Quedan ${MAX_INTENTOS - nuevo} intentos.` }, { status: 401 });
         }
-        intentos.delete(email);
+        await limpiarIntento(email);
       }
     }
 
