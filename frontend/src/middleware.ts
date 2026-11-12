@@ -16,6 +16,8 @@ const PUBLIC = ["/login", "/register", "/api/auth/login", "/api/auth/register", 
 // Rutas exclusivas de admin
 const ADMIN_ONLY = ["/reportes", "/monitores", "/configuracion", "/estudiantes"];
 const MONITOR_ONLY = ["/prestamos/docente"];
+// Vistas de consulta que comparten monitor y admin.
+const MONITOR_ADMIN = ["/trazabilidad", "/profesores"];
 
 // Rutas de monitor (crear activos, aprobar, devolver)
 const MONITOR_PATHS = ["/inventario/registrar", "/prestamos/aprobar", "/prestamos/devolver"];
@@ -58,6 +60,10 @@ export function middleware(request: NextRequest) {
 
   // Control por rol
   if (ADMIN_ONLY.some((r) => pathname.startsWith(r)) && rol !== "admin") {
+    return NextResponse.redirect(new URL("/dashboard", request.url));
+  }
+
+  if (MONITOR_ADMIN.some((r) => pathname.startsWith(r)) && rol !== "monitor" && rol !== "admin") {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 

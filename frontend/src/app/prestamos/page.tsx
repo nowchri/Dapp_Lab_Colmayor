@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
+import { AlertTriangle, Clock, Hourglass, Power, Undo2, X } from "lucide-react";
 import FabScanner from "@/components/FabScanner";
 
 interface Prestamo {
@@ -56,7 +57,6 @@ function DetallesPopup({ prestamo, onClose }: DetallesPopupProps) {
 
   const inicio = new Date(prestamo.fecha_inicio);
   const limite = new Date(prestamo.fecha_limite);
-  const s = STATUS[prestamo.estado_general] || { label: prestamo.estado_general, icon: "📋", pill: "pill-neutral" };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm p-4" onClick={onClose}>
@@ -64,7 +64,7 @@ function DetallesPopup({ prestamo, onClose }: DetallesPopupProps) {
         <div className="flex items-start justify-between">
           <div>
             <h2 className="text-xl font-bold text-[#09488D]">Detalles del préstamo</h2>
-            <span className="pill text-xs">{s.icon} {s.label}</span>
+            <EstadoPill estado={prestamo.estado_general} />
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-xl">&times;</button>
         </div>
@@ -162,13 +162,24 @@ function DetallesPopup({ prestamo, onClose }: DetallesPopupProps) {
   );
 }
 
-const STATUS: Record<string, { label: string; icon: string; pill: string }> = {
-  pendiente: { label: "Pendiente", icon: "⏳", pill: "pill-accent" },
-  activo: { label: "Activo", icon: "📦", pill: "pill-primary" },
-  devuelto: { label: "Devuelto", icon: "✅", pill: "pill-success" },
-  mora: { label: "En Mora", icon: "🚨", pill: "pill-danger" },
-  rechazado: { label: "Rechazado", icon: "✕", pill: "pill-danger" },
+const STATUS: Record<string, { label: string; Icono: typeof Power; clase: string }> = {
+  pendiente: { label: "Pendiente", Icono: Hourglass, clase: "bg-amber-50 text-amber-700 border-amber-300" },
+  activo: { label: "Activo", Icono: Power, clase: "bg-emerald-600 text-white border-emerald-700" },
+  devuelto: { label: "Devuelto", Icono: Undo2, clase: "bg-amber-500 text-black border-amber-600" },
+  mora: { label: "En Mora", Icono: AlertTriangle, clase: "bg-rose-600 text-white border-rose-700" },
+  rechazado: { label: "Rechazado", Icono: X, clase: "bg-rose-50 text-rose-700 border-rose-300" },
 };
+
+/** Pill de estado: icono + texto en mayúsculas. */
+function EstadoPill({ estado }: { estado: string }) {
+  const s = STATUS[estado] || { label: estado, Icono: Clock, clase: "bg-slate-100 text-slate-600 border-slate-200" };
+  const I = s.Icono;
+  return (
+    <span className={`pill text-[10px] font-bold uppercase tracking-wide ${s.clase}`}>
+      <I size={14} strokeWidth={2.6} /> {s.label}
+    </span>
+  );
+}
 
 export default function PrestamosPage() {
   const [prestamos, setPrestamos] = useState<Prestamo[]>([]);
@@ -208,12 +219,17 @@ export default function PrestamosPage() {
               return (
                 <div key={p.id_prestamo} className="card-glass space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className={`pill text-xs ${s.pill}`}>{s.icon} {s.label}</span>
+                    <EstadoPill estado={p.estado_general} />
                     <span className="text-[10px] text-slate-400 font-mono">#{p.id_prestamo.slice(0,8)}</span>
                   </div>
                   <div>
                     <p className="font-semibold text-[#09488D]">{p.estudiante_nombre}</p>
-                    {p.materia && <p className="text-xs text-slate-500 mt-0.5">{p.materia}{p.profesor_encargado ? ` · ${p.profesor_encargado}` : ""}</p>}
+                    {p.materia && <p className="text-xs text-slate-500 mt-0.5">{p.materia}</p>}
+                    {(p.profesor_encargado || (p as any).nombre_docente) && (
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Prof. <span className="font-medium text-slate-700">{p.profesor_encargado || (p as any).nombre_docente}</span>
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-1.5 pt-1">
                     <div className="timeline-dot" />

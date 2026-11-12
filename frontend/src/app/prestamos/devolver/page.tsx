@@ -9,6 +9,7 @@ const STEPS = ["Haciendo la conexión con la blockchain…", "Registrando la dev
 interface Prestamo {
   id_prestamo: string; estudiante_nombre: string; estudiante_codigo: string;
   estado_general: string; fecha_inicio: string; fecha_limite: string; materia: string | null;
+  profesor_encargado?: string | null; nombre_docente?: string | null;
 }
 
 interface Detalle {
@@ -162,6 +163,9 @@ export default function DevolverPage() {
                       <div>
                         <p className="font-semibold text-[#09488D]">{p.estudiante_nombre}</p>
                         <p className="text-xs text-slate-400">{p.materia || "Sin materia"} · #{p.id_prestamo.slice(0,8)}</p>
+                        {(p.profesor_encargado || p.nombre_docente) && (
+                          <p className="text-xs text-slate-500">Prof. {p.profesor_encargado || p.nombre_docente}</p>
+                        )}
                       </div>
                       <span className={`text-xs px-2 py-1 rounded-full font-medium ${urg.text}`}>
                         {urg.label} ({diff}d)
