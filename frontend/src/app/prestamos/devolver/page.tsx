@@ -26,6 +26,7 @@ export default function DevolverPage() {
   const [estados, setEstados] = useState<Record<string, string>>({});
   const [observacionesPerItem, setObservacionesPerItem] = useState<Record<string, string>>({});
   const [busqueda, setBusqueda] = useState("");
+  const [pagina, setPagina] = useState(1);
   const [proceso, setProceso] = useState<{ open: boolean; step: number; hash: string | null; error: string | null }>({ open: false, step: 0, hash: null, error: null });
   const timeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
@@ -37,9 +38,17 @@ export default function DevolverPage() {
   }, []);
 
   const filtrados = prestamos.filter(p =>
-    p.estudiante_nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
+    (p.estudiante_nombre || "").toLowerCase().includes(busqueda.toLowerCase()) ||
+    (p.nombre_docente || "").toLowerCase().includes(busqueda.toLowerCase()) ||
     (p.estudiante_codigo && p.estudiante_codigo.includes(busqueda))
   );
+
+  // Paginación: la tabla no crece hacia abajo.
+  const POR_PAGINA = 8;
+  const totalPaginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
+  const visibles = filtrados.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
+  useEffect(() => { setPagina(1); }, [busqueda]);
+  useEffect(() => { if (pagina > totalPaginas) setPagina(totalPaginas); }, [pagina, totalPaginas]);
 
   async function seleccionar(id: string) {
     setSeleccionado(id);
@@ -147,47 +156,85 @@ export default function DevolverPage() {
 
       <div className="max-w-4xl mx-auto mt-6 px-4 md:px-6">
         {!seleccionado ? (
-          <div className="space-y-3">
+          <>
+          <div className="card-white overflow-x-auto">
             {filtrados.length === 0 ? (
-              <div className="card-glass text-center py-12 text-slate-400">
+              <div className="text-center py-12 text-slate-400">
                 <p className="text-4xl mb-2">📭</p><p>No hay préstamos activos.</p>
               </div>
             ) : (
-              filtrados.map(p => {
-                const diff = diasRestantes(p.fecha_limite);
-                const urg = urgencia(diff);
-                return (
-                  <div key={p.id_prestamo} onClick={() => seleccionar(p.id_prestamo)}
-                    className="card-white cursor-pointer hover:-translate-y-0.5 space-y-3">
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <p className="font-semibold text-[#09488D]">{p.estudiante_nombre}</p>
-                        <p className="text-xs text-slate-400">{p.materia || "Sin materia"} · #{p.id_prestamo.slice(0,8)}</p>
-                        {(p.profesor_encargado || p.nombre_docente) && (
-                          <p className="text-xs text-slate-500">Prof. {p.profesor_encargado || p.nombre_docente}</p>
-                        )}
-                      </div>
-                      <span className={`text-xs px-2 py-1 rounded-full font-medium ${urg.text}`}>
-                        {urg.label} ({diff}d)
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <div className="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden">
-                        <div className={`h-full rounded-full transition-all ${urg.color}`}
-                          style={{ width: `${Math.max(0, Math.min(100, ((30 - diff) / 30) * 100))}%` }}
-                        />
-                      </div>
-                      <span className="text-[10px] text-slate-400 w-12 text-right">{diff}d</span>
-                    </div>
-                    <div className="flex justify-between text-[10px] text-slate-400">
-                      <span>Inicio: {new Date(p.fecha_inicio).toLocaleDateString("es-CO")}</span>
-                      <span>Límite: {new Date(p.fecha_limite).toLocaleDateString("es-CO")}</span>
-                    </div>
-                  </div>
-                );
-              })
+              <table className="w-full text-sm min-w-[680px]">
+                <thead>
+                  <tr className="border-b border-gray-200 text-left text-[10px] text-slate-400 uppercase tracking-wide">
+                    <th className="px-3 py-3">Estudiante / Docente</th>
+                    <th className="px-3 py-3">Materia</th>
+                    <th className="px-3 py-3">Vence</th>
+                    <th className="px-3 py-3">Estado</th>
+                    <th className="px-3 py-3"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibles.map(p => {
+                    const diff = diasRestantes(p.fecha_limite);
+                    const urg = urgencia(diff);
+                    const docente = p.nombre_docente || null;
+                    return (
+                      <tr key={p.id_prestamo} onClick={() => seleccionar(p.id_prestamo)}
+                        className="border-b border-gray-100 last:border-0 cursor-pointer hover:bg-[#fafcff] transition">
+                        <td className="px-3 py-3">
+                          {docente ? (
+                            <>
+                              <p className="font-semibold text-[#09488D]">{docente}</p>
+                              <p className="text-[11px] text-slate-400">Préstamo a docente · registró {p.estudiante_nombre}</p>
+                            </>
+                          ) : (
+                            <>
+                              <p className="font-semibold text-[#09488D]">{p.estudiante_nombre}</p>
+                              {p.profesor_encargado && (
+                                <p className="text-[11px] text-slate-400">Prof. {p.profesor_encargado}</p>
+                              )}
+                            </>
+                          )}
+                          <p className="text-[10px] text-slate-400 font-mono mt-0.5">#{p.id_prestamo.slice(0,8)}</p>
+                        </td>
+                        <td className="px-3 py-3 text-slate-600">{p.materia || "—"}</td>
+                        <td className="px-3 py-3 text-slate-600 whitespace-nowrap">
+                          {new Date(p.fecha_limite).toLocaleDateString("es-CO")}
+                          <span className="text-[11px] text-slate-400"> ({diff}d)</span>
+                        </td>
+                        <td className="px-3 py-3">
+                          <span className={`text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-md border whitespace-nowrap ${urg.text} border-current/30`}>
+                            {urg.label}
+                          </span>
+                        </td>
+                        <td className="px-3 py-3 text-right">
+                          <span className="text-xs font-medium text-[#09488D] whitespace-nowrap">Devolver →</span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             )}
           </div>
+          {totalPaginas > 1 && (
+            <div className="flex items-center justify-center gap-3 mt-6">
+              <button
+                onClick={() => setPagina(p => Math.max(1, p - 1))}
+                disabled={pagina <= 1}
+                className="w-9 h-9 rounded-xl border border-gray-200 bg-white flex items-center justify-center text-[#09488D] hover:bg-[#09488D] hover:text-white transition-colors disabled:opacity-30 disabled:pointer-events-none"
+                aria-label="Página anterior"
+              >❮</button>
+              <span className="text-sm font-semibold text-[#09488D]">Página {pagina} de {totalPaginas}</span>
+              <button
+                onClick={() => setPagina(p => Math.min(totalPaginas, p + 1))}
+                disabled={pagina >= totalPaginas}
+                className="w-9 h-9 rounded-xl border border-gray-200 bg-white flex items-center justify-center text-[#09488D] hover:bg-[#09488D] hover:text-white transition-colors disabled:opacity-30 disabled:pointer-events-none"
+                aria-label="Página siguiente"
+              >❯</button>
+            </div>
+          )}
+          </>
         ) : (
           <div className="card-glass space-y-4">
             <div className="flex items-center justify-between">

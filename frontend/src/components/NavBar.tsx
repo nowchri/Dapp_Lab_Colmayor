@@ -97,7 +97,7 @@ export default function NavBar() {
         { href: "/prestamos/devolver", label: "Devoluciones" },
         { href: "/prestamos/aprobar", label: "Aprobaciones" },
         { href: "/prestamos/docente", label: "Préstamo a Docente" },
-        { href: "/profesores", label: "Profesores" },
+        { href: "/profesores", label: "Préstamos por profesor" },
       ],
     });
   }

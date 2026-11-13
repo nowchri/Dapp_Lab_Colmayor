@@ -185,10 +185,15 @@ export default function PrestamosPage() {
   const [prestamos, setPrestamos] = useState<Prestamo[]>([]);
   const [loading, setLoading] = useState(true);
   const [detallePopup, setDetallePopup] = useState<Prestamo | null>(null);
+  const [pagina, setPagina] = useState(1);
 
   useEffect(() => {
     fetch("/api/prestamos").then(r => r.json()).then(setPrestamos).catch(() => {}).finally(() => setLoading(false));
   }, []);
+
+  const POR_PAGINA = 9;
+  const totalPaginas = Math.max(1, Math.ceil(prestamos.length / POR_PAGINA));
+  const paginaActual = prestamos.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
 
   if (loading) return (
     <div className="min-h-screen flex items-center justify-center bg-[#F4F6F9]">
@@ -211,11 +216,13 @@ export default function PrestamosPage() {
             <p className="text-4xl mb-3">📭</p><p>No hay préstamos registrados.</p>
           </div>
         ) : (
+          <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {prestamos.map(p => {
+            {paginaActual.map(p => {
               const s = STATUS[p.estado_general] || STATUS.activo;
               const inicio = new Date(p.fecha_inicio);
               const limite = new Date(p.fecha_limite);
+              const docente = (p as any).nombre_docente as string | null;
               return (
                 <div key={p.id_prestamo} className="card-glass space-y-3">
                   <div className="flex items-center justify-between">
@@ -223,11 +230,18 @@ export default function PrestamosPage() {
                     <span className="text-[10px] text-slate-400 font-mono">#{p.id_prestamo.slice(0,8)}</span>
                   </div>
                   <div>
-                    <p className="font-semibold text-[#09488D]">{p.estudiante_nombre}</p>
+                    {docente ? (
+                      <>
+                        <p className="font-semibold text-[#09488D]">{docente}</p>
+                        <p className="text-[11px] text-slate-400 mt-0.5">Préstamo a docente · registró {p.estudiante_nombre}</p>
+                      </>
+                    ) : (
+                      <p className="font-semibold text-[#09488D]">{p.estudiante_nombre}</p>
+                    )}
                     {p.materia && <p className="text-xs text-slate-500 mt-0.5">{p.materia}</p>}
-                    {(p.profesor_encargado || (p as any).nombre_docente) && (
+                    {!docente && p.profesor_encargado && (
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Prof. <span className="font-medium text-slate-700">{p.profesor_encargado || (p as any).nombre_docente}</span>
+                        Prof. <span className="font-medium text-slate-700">{p.profesor_encargado}</span>
                       </p>
                     )}
                   </div>
@@ -265,6 +279,24 @@ export default function PrestamosPage() {
               );
             })}
           </div>
+          {totalPaginas > 1 && (
+            <div className="flex items-center justify-center gap-3 mt-6">
+              <button
+                onClick={() => setPagina(p => Math.max(1, p - 1))}
+                disabled={pagina <= 1}
+                className="w-9 h-9 rounded-xl border border-gray-200 bg-white flex items-center justify-center text-[#09488D] hover:bg-[#09488D] hover:text-white transition-colors disabled:opacity-30 disabled:pointer-events-none"
+                aria-label="Página anterior"
+              >❮</button>
+              <span className="text-sm font-semibold text-[#09488D]">Página {pagina} de {totalPaginas}</span>
+              <button
+                onClick={() => setPagina(p => Math.min(totalPaginas, p + 1))}
+                disabled={pagina >= totalPaginas}
+                className="w-9 h-9 rounded-xl border border-gray-200 bg-white flex items-center justify-center text-[#09488D] hover:bg-[#09488D] hover:text-white transition-colors disabled:opacity-30 disabled:pointer-events-none"
+                aria-label="Página siguiente"
+              >❯</button>
+            </div>
+          )}
+          </>
         )}
       </div>
 

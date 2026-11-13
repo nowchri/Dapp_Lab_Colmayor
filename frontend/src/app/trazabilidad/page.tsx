@@ -252,7 +252,7 @@ export default function TrazabilidadPage() {
               type="text"
               value={busqueda}
               onChange={e => { setBusqueda(e.target.value); setPagina(1); }}
-              placeholder="Buscar por activo o estudiante..."
+              placeholder="Buscar por activo, estudiante o hash..."
               className="input-glass max-w-md mt-4"
             />
           )}

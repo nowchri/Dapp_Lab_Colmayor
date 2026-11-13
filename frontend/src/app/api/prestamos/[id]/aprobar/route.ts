@@ -39,9 +39,12 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
 
     const p = prestamo.rows[0];
 
-    // Un monitor no puede aprobar su propio préstamo (típico: el préstamo a docente
-    // que él mismo registró). Se compara el estudiante del préstamo con quien aprueba.
-    if (String(p.id_estudiante) === String(uid)) {
+    // Un monitor/admin no puede aprobar su propia SOLICITUD de estudiante.
+    // Los préstamos a docente se registran a nombre del monitor por una limitación
+    // del esquema (id_estudiante es obligatorio), pero el solicitante real es el
+    // profesor: esos sí se pueden aprobar.
+    const esPrestamoDocente = !!(p.nombre_docente && String(p.nombre_docente).trim());
+    if (!esPrestamoDocente && String(p.id_estudiante) === String(uid)) {
       await client.query("ROLLBACK");
       return NextResponse.json({ error: "No podés aprobar tu propio préstamo" }, { status: 403 });
     }

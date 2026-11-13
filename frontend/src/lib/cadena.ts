@@ -236,7 +236,10 @@ export async function getCadena(page = 1, limit = 30, busqueda = "", idActivo = 
   if (q) {
     params.push(q);
     const n = params.length;
-    cond.push(`(a.nombre_activo ILIKE '%' || $${n} || '%' OR pe.nombre_completo ILIKE '%' || $${n} || '%')`);
+    cond.push(`(a.nombre_activo ILIKE '%' || $${n} || '%'
+                OR pe.nombre_completo ILIKE '%' || $${n} || '%'
+                OR r.hash_registro ILIKE '%' || $${n} || '%'
+                OR r.loan_hash ILIKE '%' || $${n} || '%')`);
   }
   const where = cond.length ? `WHERE ${cond.join(" AND ")}` : "";
 
