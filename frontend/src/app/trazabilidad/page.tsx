@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { Suspense, useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowDownLeft, ArrowUpRight, Package } from "lucide-react";
@@ -166,7 +166,7 @@ function TimelineActivo({ items, activo }: { items: Eslabon[]; activo: any }) {
   );
 }
 
-export default function TrazabilidadPage() {
+function TrazabilidadContent() {
   const sp = useSearchParams();
   const activoId = (sp?.get("activo") || "").trim();
   const [rol, setRol] = useState("");
@@ -318,5 +318,17 @@ export default function TrazabilidadPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * useSearchParams() obliga a un límite de Suspense: sin él, `next build`
+ * falla al prerenderizar /trazabilidad (en dev no se nota).
+ */
+export default function TrazabilidadPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-[#09488D]">Cargando…</div>}>
+      <TrazabilidadContent />
+    </Suspense>
   );
 }
