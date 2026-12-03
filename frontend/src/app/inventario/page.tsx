@@ -2,6 +2,10 @@
 
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
+import Link from "next/link";
+import {
+  AlertTriangle, Check, Clock, Plus, History, Package, Wrench, XCircle,
+} from "lucide-react";
 import FabScanner from "@/components/FabScanner";
 import QRScanner from "@/components/QRScanner";
 
@@ -11,26 +15,100 @@ interface Activo {
   componentes: number; observaciones_iniciales: string | null; stock_actual: number | null;
 }
 
-const ESTADO_ICON: Record<string, string> = {
-  disponible: "🟢", prestado: "📦", "dañado": "⚠️", mantenimiento: "🔧", incompleto: "🧩",
+// Iconos por estado (lucide, no emojis)
+const ESTADO_ICONO: Record<string, typeof Check> = {
+  disponible: Check,
+  prestado: Clock,
+  "dañado": XCircle,
+  mantenimiento: Wrench,
+  incompleto: AlertTriangle,
 };
+
+const ETIQUETA_ESTADO: Record<string, string> = {
+  disponible: "Disponible",
+  prestado: "Prestado",
+  "dañado": "Dañado",
+  mantenimiento: "Mantenimiento",
+  incompleto: "Incompleto",
+};
+
+/** Quién tiene el activo ahora (o quién lo tuvo la última vez). */
+function PrestamoActual({ idActivo }: { idActivo: string }) {
+  const [d, setD] = useState<any>(null);
+  useEffect(() => {
+    let vivo = true;
+    fetch(`/api/inventario/${idActivo}/prestamo-actual`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { prestamo: null }))
+      .then((j) => { if (vivo) setD(j.prestamo); })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, [idActivo]);
+
+  if (!d) return null;
+  const fecha = (v: string) => new Date(v).toLocaleDateString("es-CO");
+  return (
+    <div className={`rounded-xl border p-3 text-xs ${d.es_actual ? "bg-sky-50 border-sky-200" : "bg-slate-50 border-slate-200"}`}>
+      <p className="font-semibold text-[#09488D] mb-1">
+        {d.es_actual ? "En préstamo" : "Último préstamo"}
+      </p>
+      <p className="text-slate-700">
+        <span className="font-medium">{d.estudiante}</span>
+        {d.profesor ? <> · prof. {d.profesor}</> : null}
+      </p>
+      <p className="text-slate-500 mt-0.5">
+        {d.materia ? `${d.materia} · ` : ""}
+        {d.es_actual ? `vence ${fecha(d.fecha_limite)}` : `devuelto · desde ${fecha(d.fecha_inicio)}`}
+      </p>
+    </div>
+  );
+}
 
 function cardTheme(estado: string, tipo: string) {
   switch (estado) {
     case "prestado":
-      return { card: "bg-sky-500 border-sky-600", name: "text-white", sub: "text-sky-100", dot: "bg-white" };
+      return {
+        card: "bg-sky-500 border-sky-600 hover:bg-sky-600",
+        name: "text-white", sub: "text-sky-100", icon: "text-white",
+        badge: "bg-white/20 text-white border-white/50",
+        tipo: "bg-white/20 text-white border-white/50",
+      };
     case "dañado":
-      return { card: "bg-rose-500 border-rose-600", name: "text-white", sub: "text-rose-100", dot: "bg-white" };
+      return {
+        card: "bg-rose-500 border-rose-600 hover:bg-rose-600",
+        name: "text-white", sub: "text-rose-100", icon: "text-white",
+        badge: "bg-white/20 text-white border-white/50",
+        tipo: "bg-white/20 text-white border-white/50",
+      };
     case "mantenimiento":
-      return { card: "bg-amber-400 border-amber-500", name: "text-amber-950", sub: "text-amber-900", dot: "bg-amber-700" };
+      return {
+        card: "bg-amber-400 border-amber-500 hover:bg-amber-300",
+        name: "text-amber-950", sub: "text-amber-900", icon: "text-amber-900",
+        badge: "bg-amber-950/15 text-amber-950 border-amber-950/30",
+        tipo: "bg-amber-950/15 text-amber-950 border-amber-950/30",
+      };
     case "incompleto":
-      return { card: "bg-amber-100 border-amber-400 border-dashed", name: "text-[#09488D]", sub: "text-slate-500", dot: "bg-amber-500" };
+      return {
+        card: "bg-amber-100 border-amber-400 border-dashed hover:bg-amber-50",
+        name: "text-[#09488D]", sub: "text-slate-500", icon: "text-amber-600",
+        badge: "bg-amber-200 text-amber-900 border-amber-400",
+        tipo: "bg-amber-200 text-amber-900 border-amber-400",
+      };
     case "disponible":
     default:
       if (tipo === "consumible") {
-        return { card: "bg-white border-amber-300", name: "text-[#09488D]", sub: "text-slate-500", dot: "bg-emerald-500" };
+        return {
+          card: "bg-white border-amber-300 hover:bg-amber-50/40",
+          name: "text-[#09488D]", sub: "text-slate-500", icon: "text-emerald-600",
+          badge: "bg-emerald-100 text-emerald-800 border-emerald-300",
+          tipo: "bg-amber-50 text-amber-700 border-amber-200",
+        };
       }
-      return { card: "bg-white border-emerald-200", name: "text-[#09488D]", sub: "text-slate-500", dot: "bg-emerald-500" };
+      return {
+        card: "bg-white border-emerald-200 hover:bg-emerald-50/40",
+        name: "text-[#09488D]", sub: "text-slate-500", icon: "text-emerald-600",
+        badge: "bg-emerald-100 text-emerald-800 border-emerald-300",
+        tipo: "bg-[#09488D14] text-[#09488D] border-[#09488D1A]",
+      };
   }
 }
 
@@ -95,6 +173,18 @@ function Modal({ activo, rol, onClose, onAgregarBolsa, onSolicitarYa, enCarrito,
           )}
           
         </div>
+
+        {(rol === "admin" || rol === "monitor") && (
+          <div className="space-y-2">
+            <PrestamoActual idActivo={activo.id_activo} />
+            <Link
+              href={`/trazabilidad?activo=${activo.id_activo}`}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#09488D] bg-[#09488D14] border border-[#09488D1A] px-3 py-1.5 rounded-lg hover:bg-[#09488D24] transition"
+            >
+              <History size={14} /> Ver historial del activo
+            </Link>
+          </div>
+        )}
 
         {activo.codigo_qr && (
           <div className="border-2 border-dashed border-slate-300 rounded-xl p-4 flex flex-col items-center text-center bg-[#F4F6F9]">
@@ -408,6 +498,15 @@ export default function InventarioPage() {
             >
               Comprobar activo
             </button>
+            {(rol === "admin" || rol === "monitor") && (
+              <Link
+                href="/inventario/registrar"
+                className="text-xs font-medium bg-[#09488D] text-white px-3.5 py-1.5 rounded-lg hover:bg-[#073a6b] transition inline-flex items-center gap-1.5"
+                title="Registrar un activo nuevo en el inventario"
+              >
+                <Plus size={14} /> Registrar activo
+              </Link>
+            )}
           </div>
           {/* Search bar — full width on mobile */}
           <div className="mb-3">
@@ -448,32 +547,29 @@ export default function InventarioPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtrados.map(a => {
             const th = cardTheme(a.estado, a.tipo);
+            const Icono = ESTADO_ICONO[a.estado] || Check;
             return (
             <div key={a.id_activo} onClick={() => setModal(a)}
               className={`card-white cursor-pointer hover:-translate-y-0.5 ${th.card}`}>
-              <div className="flex items-start justify-between">
+              <div className="flex items-start justify-between gap-2">
                 <div>
                   <span className={`text-[10px] uppercase tracking-wide ${th.sub}`}>{a.nombre_area || ""}{a.nombre_categoria ? " · " + a.nombre_categoria : ""}</span>
                   <h3 className={`font-semibold mt-0.5 ${th.name}`}>{a.nombre_activo}</h3>
                 </div>
-                <span className={`w-3 h-3 rounded-full shrink-0 mt-1 ${th.dot}`} />
+                <Icono size={20} strokeWidth={2.4} className={`shrink-0 mt-0.5 ${th.icon}`} aria-label={ETIQUETA_ESTADO[a.estado] || a.estado} />
               </div>
-              <div className="flex items-center gap-2 mt-3">
-                <span className={a.tipo === "trazable" ? "pill-primary" : "pill-accent"}>{a.tipo === "trazable" ? "Trazable" : "Consumible"}</span>
+              <div className="flex items-center gap-2 mt-3 flex-wrap">
+                <span className={`pill ${th.tipo}`}>{a.tipo === "trazable" ? "Trazable" : "Consumible"}</span>
                 {a.tipo === "consumible" && (
                   <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${(a.stock_actual ?? 0) > 0 ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}`}>
                     Stock: {a.stock_actual ?? 0}
                   </span>
                 )}
-                <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                  a.estado === "disponible" ? "bg-emerald-100 text-emerald-700" :
-                  a.estado === "prestado" ? "bg-white/30 text-white" :
-                  a.estado === "dañado" ? "bg-white/30 text-white" :
-                  a.estado === "mantenimiento" ? "bg-amber-100 text-amber-800" :
-                  "bg-amber-200 text-amber-800"
-                }`}>{a.estado === "incompleto" ? "incompleto" : a.estado}</span>
+                <span className={`inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-md border ${th.badge}`}>
+                  <Icono size={12} strokeWidth={2.6} /> {ETIQUETA_ESTADO[a.estado] || a.estado}
+                </span>
 
-                {a.componentes > 0 && <span className="text-xs bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full ml-auto">🧩 {a.componentes}</span>}
+                {a.componentes > 0 && <span className="text-xs bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full ml-auto">{a.componentes}</span>}
               </div>
             </div>
             );

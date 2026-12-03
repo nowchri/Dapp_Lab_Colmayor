@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, Suspense, useCallback } from "react";
+import { useEffect, useState, Suspense, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
 import QRScanner from "@/components/QRScanner";
@@ -37,6 +37,17 @@ function NuevoPrestamoContent() {
   });
   const [enviando, setEnviando] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
+
+  // Avisos de escaneo: uno solo a la vez (id fijo) y sin repetir el mismo
+  // mensaje dentro de 2 s. Antes cada escaneo apilaba una notificación.
+  const ultimoAviso = useRef({ msg: "", t: 0 });
+  const avisar = useCallback((tipo: "ok" | "err", msg: string) => {
+    const ahora = Date.now();
+    if (ultimoAviso.current.msg === msg && ahora - ultimoAviso.current.t < 2000) return;
+    ultimoAviso.current = { msg, t: ahora };
+    if (tipo === "ok") toast.success(msg, { id: "escaneo", duration: 1800 });
+    else toast.error(msg, { id: "escaneo", duration: 1800 });
+  }, []);
 
   // Carga del catálogo + procesamiento de items entrantes (query param y escaneos)
   useEffect(() => {
@@ -119,8 +130,11 @@ function NuevoPrestamoContent() {
             var fid = fobj.id_activo;
             var fname = fobj.nombre_activo;
             setCarrito(function(prevC) {
-              if (prevC.find(function(p) { return p.activo.id_activo === fid; })) return prevC;
-              toast.success(fname + " escaneado!");
+              if (prevC.find(function(p) { return p.activo.id_activo === fid; })) {
+                avisar("err", "Ya está en la bolsa");
+                return prevC;
+              }
+              avisar("ok", fname + " escaneado");
               return prevC.concat([{ activo: fobj, cantidad: 1 }]);
             });
           }
@@ -131,7 +145,7 @@ function NuevoPrestamoContent() {
     }
     window.addEventListener("scannedItemsChanged", handleScan);
     return function() { window.removeEventListener("scannedItemsChanged", handleScan); };
-  }, []);
+  }, [avisar]);
 
   const onScan = useCallback((code: string) => {
     const sc = code.toLowerCase().trim();
@@ -144,22 +158,22 @@ function NuevoPrestamoContent() {
       if (found) {
         setCarrito(prevC => {
           if (prevC.find(p => p.activo.id_activo === found.id_activo)) {
-            toast.error("Ya está en la bolsa");
+            avisar("err", "Ya está en la bolsa");
             return prevC;
           }
-          toast.success(found.nombre_activo + " escaneado");
+          avisar("ok", found.nombre_activo + " escaneado");
           return [...prevC, { activo: found, cantidad: 1 }];
         });
       } else {
-        toast.error("Activo no encontrado: " + code);
+        avisar("err", "Activo no encontrado: " + code);
       }
       return prev;
     });
-  }, []);
+  }, [avisar]);
 
   async function agregar(a: Activo) {
     if (carrito.find(c => c.activo.id_activo === a.id_activo)) {
-      toast.error("Ya está en la bolsa");
+      avisar("err", "Ya está en la bolsa");
       return;
     }
     const nuevos: { activo: Activo; cantidad: number }[] = [{ activo: a, cantidad: 1 }];

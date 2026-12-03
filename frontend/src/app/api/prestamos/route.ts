@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { normalizarNombre } from "@/lib/texto";
 import { enviarPushPorRoles } from "@/lib/push";
 
 export async function POST(request: NextRequest) {
@@ -37,9 +38,10 @@ export async function POST(request: NextRequest) {
       : new Date(Date.now() + dias * 86400000).toISOString().split("T")[0];
 
     const result = await pool.query(
-      `INSERT INTO prestamos (id_estudiante, fecha_limite, materia, profesor_encargado, curso_grupo, estado_general, nombre_docente)
-       VALUES ($1, $6::date, $2, $3, $4, 'pendiente', $5) RETURNING id_prestamo`,
-      [idEstudiante, materia || null, profesor_encargado || null, curso_grupo || null, nombre_docente || null, fechaLimiteISO]
+      `INSERT INTO prestamos (id_estudiante, fecha_limite, materia, profesor_encargado, curso_grupo, estado_general, nombre_docente, profesor_norm)
+       VALUES ($1, $6::date, $2, $3, $4, 'pendiente', $5, $7) RETURNING id_prestamo`,
+      [idEstudiante, materia || null, profesor_encargado || null, curso_grupo || null, nombre_docente || null, fechaLimiteISO,
+       normalizarNombre(profesor_encargado || nombre_docente || null)]
     );
 
     const idPrestamo = result.rows[0].id_prestamo;

@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { Suspense, useEffect, useState, useCallback } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { ArrowDownLeft, ArrowUpRight, Package } from "lucide-react";
 
 interface Eslabon {
   id_registro: number;
@@ -110,7 +113,62 @@ function FilaTabla({ es }: { es: Eslabon }) {
   );
 }
 
-export default function TrazabilidadPage() {
+/** Historial de un solo activo, agrupado por mes. */
+function TimelineActivo({ items, activo }: { items: Eslabon[]; activo: any }) {
+  const grupos = new Map<string, Eslabon[]>();
+  for (const e of items) {
+    const clave = new Date(e.fecha).toLocaleDateString("es-CO", { month: "long", year: "numeric" });
+    if (!grupos.has(clave)) grupos.set(clave, []);
+    grupos.get(clave)!.push(e);
+  }
+
+  return (
+    <div className="space-y-6">
+      {activo && (
+        <div className="card-white flex items-center gap-3">
+          <Package size={28} className="text-[#09488D] shrink-0" />
+          <div>
+            <h2 className="font-bold text-[#09488D]">{activo.nombre_activo}</h2>
+            <p className="text-xs text-slate-500">
+              {activo.codigo_qr || "sin código"} · estado actual: <span className="uppercase font-semibold">{activo.estado}</span>
+            </p>
+          </div>
+        </div>
+      )}
+
+      {[...grupos.entries()].map(([mes, eventos]) => (
+        <section key={mes} className="card-white">
+          <h3 className="text-sm font-bold text-[#09488D] mb-4 first-letter:uppercase">{mes}</h3>
+          <ol className="relative border-l-2 border-slate-200 ml-3 space-y-5">
+            {eventos.map((e) => {
+              const salida = e.tipo === "loan";
+              const Icono = salida ? ArrowUpRight : ArrowDownLeft;
+              return (
+                <li key={e.id_registro} className="ml-6">
+                  <span className={`absolute -left-[13px] w-6 h-6 rounded-full flex items-center justify-center ${salida ? "bg-sky-100 text-sky-700" : "bg-amber-500 text-black"}`}>
+                    <Icono size={14} strokeWidth={2.6} />
+                  </span>
+                  <p className="text-sm font-semibold text-[#09488D]">
+                    {salida ? "Prestado a" : "Devuelto por"} {e.estudiante_nombre || "—"}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {new Date(e.fecha).toLocaleString("es-CO")} · registró {e.monitor_nombre || "—"}
+                    {e.ubicacion ? ` · ${e.ubicacion}` : ""}
+                  </p>
+                  <p className="text-[11px] font-mono text-slate-400 mt-1">#{e.id_registro} · {e.hash_registro.slice(0, 18)}…</p>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function TrazabilidadContent() {
+  const sp = useSearchParams();
+  const activoId = (sp?.get("activo") || "").trim();
   const [rol, setRol] = useState("");
   const [items, setItems] = useState<Eslabon[]>([]);
   const [pagina, setPagina] = useState(1);
@@ -119,11 +177,12 @@ export default function TrazabilidadPage() {
   const [totalEslabones, setTotalEslabones] = useState(0);
   const [busqueda, setBusqueda] = useState("");
   const [loading, setLoading] = useState(true);
+  const [activoInfo, setActivoInfo] = useState<any>(null);
 
-  const cargar = useCallback(async (page: number, q: string) => {
+  const cargar = useCallback(async (page: number, q: string, activo: string) => {
     setLoading(true);
     try {
-      const url = `/api/blockchain/cadena?page=${page}&limit=${LIMITE}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
+      const url = `/api/blockchain/cadena?page=${page}&limit=${LIMITE}${q ? `&q=${encodeURIComponent(q)}` : ""}${activo ? `&activo=${encodeURIComponent(activo)}` : ""}`;
       const res = await fetch(url);
       if (!res.ok) return;
       const d = await res.json();
@@ -131,6 +190,7 @@ export default function TrazabilidadPage() {
       setTotal(d.total || 0);
       setCadenaOk(d.cadena_ok);
       setTotalEslabones(d.total_eslabones || 0);
+      if (activo) setActivoInfo(d.activo || null);
     } catch {}
     finally { setLoading(false); }
   }, []);
@@ -140,14 +200,14 @@ export default function TrazabilidadPage() {
     if (c) setRol(c.split("=")[1]);
   }, []);
 
-  useEffect(() => { cargar(pagina, busqueda); }, [pagina, busqueda, cargar]);
+  useEffect(() => { cargar(pagina, busqueda, activoId); }, [pagina, busqueda, activoId, cargar]);
 
-  if (rol !== "admin") {
+  if (rol && rol !== "admin" && rol !== "monitor") {
     return (
       <div className="min-h-screen bg-[#F4F6F9] flex items-center justify-center">
         <div className="card-glass text-center py-12 px-8 text-slate-400">
           <p className="text-4xl mb-3">🔒</p>
-          <p>Solo los administradores pueden ver el libro de trazabilidad.</p>
+          <p>Solo monitores y administradores pueden ver el libro de trazabilidad.</p>
         </div>
       </div>
     );
@@ -162,7 +222,9 @@ export default function TrazabilidadPage() {
       <div className="bg-white border-b border-gray-100 px-4 md:px-6 py-6">
         <div className="max-w-6xl mx-auto">
           <div className="flex items-center gap-3 flex-wrap">
-            <h1 className="text-xl md:text-2xl font-bold text-[#09488D]">🔗 Libro de Trazabilidad</h1>
+            <h1 className="text-xl md:text-2xl font-bold text-[#09488D]">
+              {activoId ? "🧭 Historial del activo" : "🔗 Libro de Trazabilidad"}
+            </h1>
             {cadenaOk !== null && (
               cadenaOk ? (
                 <span className="text-xs px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 font-medium">
@@ -174,32 +236,43 @@ export default function TrazabilidadPage() {
                 </span>
               )
             )}
+            {activoId && (
+              <Link href="/trazabilidad" className="text-xs text-[#09488D] underline ml-auto">
+                Ver libro completo
+              </Link>
+            )}
           </div>
           <p className="text-sm text-slate-400 mt-1">
-            Historial inmutable: cada eslabón guarda el hash del anterior. Alterar un dato pasado rompe la cadena.
+            {activoId
+              ? "Cada préstamo y devolución de este activo, con su fecha y su hash."
+              : "Historial inmutable: cada eslabón guarda el hash del anterior. Alterar un dato pasado rompe la cadena."}
           </p>
-          <input
-            type="text"
-            value={busqueda}
-            onChange={e => { setBusqueda(e.target.value); setPagina(1); }}
-            placeholder="Buscar por activo o estudiante..."
-            className="input-glass max-w-md mt-4"
-          />
+          {!activoId && (
+            <input
+              type="text"
+              value={busqueda}
+              onChange={e => { setBusqueda(e.target.value); setPagina(1); }}
+              placeholder="Buscar por activo, estudiante o hash..."
+              className="input-glass max-w-md mt-4"
+            />
+          )}
         </div>
       </div>
 
       <div className="max-w-6xl mx-auto mt-6 px-4 md:px-6">
+        {loading ? (
+          <div className="flex justify-center py-16">
+            <div className="w-8 h-8 border-2 border-[#09488D] border-t-transparent rounded-full animate-spin" />
+          </div>
+        ) : items.length === 0 ? (
+          <div className="card-white text-center py-12 text-slate-400">
+            <p className="text-4xl mb-3">⛓️</p>
+            <p>{activoId ? "Este activo todavía no tiene movimientos." : "No hay eslabones todavía. Aprobá un préstamo para verlo aquí."}</p>
+          </div>
+        ) : activoId ? (
+          <TimelineActivo items={items} activo={activoInfo} />
+        ) : (
         <div className="card-white overflow-x-auto">
-          {loading ? (
-            <div className="flex justify-center py-16">
-              <div className="w-8 h-8 border-2 border-[#09488D] border-t-transparent rounded-full animate-spin" />
-            </div>
-          ) : items.length === 0 ? (
-            <div className="text-center py-12 text-slate-400">
-              <p className="text-4xl mb-3">⛓️</p>
-              <p>No hay eslabones todavía. Aprobá un préstamo para verlo aquí.</p>
-            </div>
-          ) : (
             <table className="w-full text-sm min-w-[900px]">
               <thead>
                 <tr className="border-b border-gray-200 text-left text-[10px] text-slate-400 uppercase tracking-wide">
@@ -219,13 +292,13 @@ export default function TrazabilidadPage() {
                 {items.map(es => <FilaTabla key={es.id_registro} es={es} />)}
               </tbody>
             </table>
-          )}
         </div>
+        )}
 
         {/* Paginación */}
         <div className="flex items-center justify-between mt-4">
           <span className="text-xs text-slate-400">
-            {total === 0 ? "0 registros" : `Mostrando ${inicio}–${fin} de ${total} eslabones`}
+            {total === 0 ? "0 registros" : `Mostrando ${inicio}–${fin} de ${total} eslabón${total === 1 ? "" : "es"}`}
           </span>
           <div className="flex items-center gap-3">
             <button
@@ -245,5 +318,17 @@ export default function TrazabilidadPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * useSearchParams() obliga a un límite de Suspense: sin él, `next build`
+ * falla al prerenderizar /trazabilidad (en dev no se nota).
+ */
+export default function TrazabilidadPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-[#09488D]">Cargando…</div>}>
+      <TrazabilidadContent />
+    </Suspense>
   );
 }

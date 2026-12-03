@@ -219,20 +219,35 @@ export async function getEventosRecientes(limit = 5) {
   }));
 }
 
-/** Libro contable: eslabones paginados con nombres resueltos. */
-export async function getCadena(page = 1, limit = 30, busqueda = "") {
+/** Libro contable: eslabones paginados con nombres resueltos.
+ *  `idActivo` limita el libro a los movimientos de un activo concreto. */
+export async function getCadena(page = 1, limit = 30, busqueda = "", idActivo = "") {
   const pool = getPool();
   const offset = (page - 1) * limit;
   const q = busqueda.trim();
-  const whereFor = (i: number) => q
-    ? `WHERE a.nombre_activo ILIKE '%' || $${i} || '%' OR pe.nombre_completo ILIKE '%' || $${i} || '%'`
-    : "";
+  const activo = idActivo.trim();
+
+  const cond: string[] = [];
+  const params: (string | number)[] = [];
+  if (activo) {
+    params.push(activo);
+    cond.push(`r.id_activo = $${params.length}::uuid`);
+  }
+  if (q) {
+    params.push(q);
+    const n = params.length;
+    cond.push(`(a.nombre_activo ILIKE '%' || $${n} || '%'
+                OR pe.nombre_completo ILIKE '%' || $${n} || '%'
+                OR r.hash_registro ILIKE '%' || $${n} || '%'
+                OR r.loan_hash ILIKE '%' || $${n} || '%')`);
+  }
+  const where = cond.length ? `WHERE ${cond.join(" AND ")}` : "";
 
   const totalRes = await pool.query(
     `SELECT count(*) FROM registro_blockchain r
      LEFT JOIN activos a ON a.id_activo = r.id_activo
-     LEFT JOIN perfiles pe ON pe.id_perfil = r.id_estudiante ${whereFor(1)}`,
-    q ? [q] : []
+     LEFT JOIN perfiles pe ON pe.id_perfil = r.id_estudiante ${where}`,
+    params
   );
 
   const res = await pool.query(
@@ -246,10 +261,10 @@ export async function getCadena(page = 1, limit = 30, busqueda = "") {
      LEFT JOIN activos a ON a.id_activo = r.id_activo
      LEFT JOIN perfiles pe ON pe.id_perfil = r.id_estudiante
      LEFT JOIN perfiles pm ON pm.id_perfil = r.id_monitor
-     ${whereFor(3)}
+     ${where}
      ORDER BY r.id_registro DESC
-     LIMIT $1::int OFFSET $2::int`,
-    q ? [limit, offset, q] : [limit, offset]
+     LIMIT $${params.length + 1}::int OFFSET $${params.length + 2}::int`,
+    [...params, limit, offset]
   );
 
   return {

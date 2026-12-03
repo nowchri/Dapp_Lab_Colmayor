@@ -87,7 +87,7 @@ export default function NavBar() {
       items: [
         { href: "/inventario", label: "Inventario" },
         { href: "/inventario/registrar", label: "Registrar Nuevo Activo" },
-        ...(rol === "admin" ? [{ href: "/trazabilidad", label: "Trazabilidad" }] : []),
+        { href: "/trazabilidad", label: "Trazabilidad" },
       ],
     });
     grupos.push({
@@ -97,6 +97,7 @@ export default function NavBar() {
         { href: "/prestamos/devolver", label: "Devoluciones" },
         { href: "/prestamos/aprobar", label: "Aprobaciones" },
         { href: "/prestamos/docente", label: "Préstamo a Docente" },
+        { href: "/profesores", label: "Préstamos por profesor" },
       ],
     });
   }
