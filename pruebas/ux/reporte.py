@@ -28,12 +28,13 @@ SALIDA = os.environ.get(
 )
 AQUI = os.path.dirname(os.path.abspath(__file__))
 SPEC = json.load(open(os.path.join(AQUI, "personas.json"), encoding="utf-8"))
-JSONL = os.path.join(SALIDA, "datos", "sesiones.jsonl")
-XLSX = os.path.join(SALIDA, "Informe_Pruebas_Usabilidad.xlsx")
+JSONL = os.environ.get("PRUEBAS_JSONL") or os.path.join(SALIDA, "datos", "sesiones.jsonl")
+XLSX = os.environ.get("PRUEBAS_XLSX") or os.path.join(SALIDA, "Informe_Pruebas_Usabilidad.xlsx")
 
 # Los perfiles generados por escala se guardan junto a los datos de la corrida.
-_USADAS = os.path.join(SALIDA, "datos", "personas-usadas.json")
-if os.path.exists(_USADAS):
+# PRUEBAS_PERSONAS permite generar un libro de otra ronda (p. ej. los 8 base).
+_USADAS = os.environ.get("PRUEBAS_PERSONAS") or os.path.join(SALIDA, "datos", "personas-usadas.json")
+if _USADAS != "base" and os.path.exists(_USADAS):
     PERSONAS = json.load(open(_USADAS, encoding="utf-8"))
 else:
     PERSONAS = SPEC["personas"]
@@ -121,9 +122,9 @@ def bloque_texto(ws, fila, ancho=6, titulo_txt="", cuerpo="", color=AZUL_CLARO):
     return fila + 2
 
 
-def exportar_csv(wb, hojas):
+def exportar_csv(wb, hojas, subcarpeta):
     """Una hoja por archivo, separador «;» y BOM para que Excel en español lo abra bien."""
-    carpeta = os.path.join(SALIDA, "csv")
+    carpeta = os.path.join(SALIDA, "csv", subcarpeta)
     os.makedirs(carpeta, exist_ok=True)
     for nombre in hojas:
         ws = wb[nombre]
@@ -942,7 +943,9 @@ def main():
 
     wb.save(XLSX)
     carpeta_csv = exportar_csv(
-        wb, ["Personas", "Sesiones", "Resumen", "Estadística", "Accesibilidad", "Hallazgos", "Errores"]
+        wb,
+        ["Personas", "Sesiones", "Resumen", "Estadística", "Accesibilidad", "Hallazgos", "Errores"],
+        os.path.splitext(os.path.basename(XLSX))[0],
     )
     print(f"Libro generado: {XLSX}")
     print(f"CSV por hoja en: {carpeta_csv}")
