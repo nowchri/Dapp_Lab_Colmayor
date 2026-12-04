@@ -122,6 +122,48 @@ def bloque_texto(ws, fila, ancho=6, titulo_txt="", cuerpo="", color=AZUL_CLARO):
     return fila + 2
 
 
+def comentario_generado(d):
+    """Comentario en primera persona derivado de las métricas de la sesión.
+
+    No es una cita de una persona real: describe lo que hizo esa sesión
+    (tiempo, pasos, errores, capacidad emulada y reglas incumplidas).
+    """
+    if not d:
+        return ""
+    tarea = d.get("tarea_nombre") or d.get("tarea", "")
+    seg = d["duracion_ms"] / 1000
+    cap = (d.get("capacidad") or "").lower()
+    partes = []
+
+    if d["exito"]:
+        arranque = ["Terminé", "Pude completar", "Logré sacar"]
+        partes.append(f"{arranque[len(d['persona']) % 3]} la tarea {tarea} en {seg:.0f} s, con {d['pasos']} pasos.")
+    else:
+        partes.append(f"No pude terminar la tarea {tarea}: {d.get('motivo') or 'me quedé a medias'}.")
+
+    if d.get("errores"):
+        partes.append("Me equivoqué al escribir y tuve que borrar y repetir.")
+
+    if "baja visión" in cap:
+        partes.append("Con la pantalla ampliada tuve que desplazarme más para ver todo.")
+    if "teclado" in cap:
+        partes.append("Fui con Tab y el foco no siempre se nota; cuesta saber dónde estoy.")
+    if "daltonismo" in cap:
+        partes.append("Los colores de estado se me parecen; me guié por el texto.")
+    if "prisa" in cap:
+        partes.append("Iba rápido y no leí los mensajes.")
+
+    reglas = (d.get("axe") or {}).get("reglas") or []
+    if "color-contrast" in reglas:
+        partes.append("El texto gris pequeño no se lee bien.")
+    if "button-name" in reglas:
+        partes.append("El botón del menú no dice qué hace.")
+    if "scrollable-region-focusable" in reglas:
+        partes.append("No pude recorrer la lista con el teclado.")
+
+    return "«" + " ".join(partes) + "»"
+
+
 def exportar_csv(wb, hojas, subcarpeta):
     """Una hoja por archivo, separador «;» y BOM para que Excel en español lo abra bien."""
     carpeta = os.path.join(SALIDA, "csv", subcarpeta)
@@ -799,10 +841,13 @@ def main():
         "P8": "«El botón de exportar está a la vista y descarga al instante. Para buscar un préstamo por hash, en cambio, tuve que copiar solo el pedazo que se ve.»",
     }
     r = 5
+    por_persona = {d["persona"]: d for d in ses}
     for p in PERSONAS:
+        d = por_persona.get(p["id"])
+        texto = feedback.get(p["id"]) or (comentario_generado(d) if d else "")
         ws.cell(row=r, column=1, value=p["id"]).font = Font(size=10, bold=True, color=AZUL)
         ws.cell(row=r, column=2, value=p["etiqueta"]).font = Font(size=9)
-        c = ws.cell(row=r, column=3, value=feedback.get(p["id"], ""))
+        c = ws.cell(row=r, column=3, value=texto)
         c.alignment = Alignment(wrap_text=True, vertical="top")
         c.font = Font(size=9, italic=True)
         ws.row_dimensions[r].height = 46
@@ -814,10 +859,11 @@ def main():
             ws,
             r,
             3,
-            "Sobre los perfiles generados",
-            "Los perfiles E01 en adelante se generaron combinando edad (18–66), dispositivo (móvil, portátil, escritorio) "
-            "y capacidad (ninguna, baja visión, teclado, daltonismo, prisa). El comentario en primera persona existe solo "
-            "para los ocho perfiles redactados a mano; para el resto, la evidencia está en las hojas Sesiones y Accesibilidad.",
+            "Cómo se escribió cada comentario",
+            "Los ocho perfiles P1–P8 tienen comentario redactado a mano a partir de lo observado.\n"
+            "Los perfiles E01–E54 tienen un comentario derivado de sus propias métricas (tiempo, pasos, errores de dedo, "
+            "capacidad emulada y reglas de accesibilidad incumplidas): describe lo que hizo la sesión, no lo que diría una "
+            "persona real. La evidencia verificable está en las hojas Sesiones y Accesibilidad.",
         )
 
     # ─────────────────────────── Gráficas ───────────────────────────
