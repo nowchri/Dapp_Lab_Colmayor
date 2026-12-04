@@ -9,6 +9,7 @@ Lee   <salida>/datos/sesiones.jsonl  y  pruebas/ux/personas.json
 Escribe <salida>/Informe_Pruebas_Usabilidad.xlsx
 """
 
+import csv
 import json
 import math
 import os
@@ -91,7 +92,8 @@ def encabezado(ws, columnas, fila=1):
         c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         ws.column_dimensions[get_column_letter(i)].width = ancho
     ws.row_dimensions[fila].height = 30
-    ws.freeze_panes = ws.cell(row=fila + 1, column=1)
+    # Sin paneles congelados: en hojas con dos tablas el congelado quedaba a media
+    # hoja y no dejaba desplazarse. Se prefiere desplazamiento libre.
 
 
 def banda(ws, fila, ncols, color=GRIS):
@@ -117,6 +119,25 @@ def bloque_texto(ws, fila, ancho=6, titulo_txt="", cuerpo="", color=AZUL_CLARO):
     ws.row_dimensions[fila].height = max(30, 15 * (1 + cuerpo.count("\n")))
     celda.fill = PatternFill("solid", fgColor=color)
     return fila + 2
+
+
+def exportar_csv(wb, hojas):
+    """Una hoja por archivo, separador «;» y BOM para que Excel en español lo abra bien."""
+    carpeta = os.path.join(SALIDA, "csv")
+    os.makedirs(carpeta, exist_ok=True)
+    for nombre in hojas:
+        ws = wb[nombre]
+        seguro = (
+            nombre.replace("í", "i").replace("á", "a").replace("é", "e")
+            .replace("ó", "o").replace("ú", "u").replace("ñ", "n")
+        )
+        ruta = os.path.join(carpeta, f"{seguro}.csv")
+        with open(ruta, "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f, delimiter=";")
+            for fila in ws.iter_rows(values_only=True):
+                if any(v is not None for v in fila):
+                    w.writerow(["" if v is None else v for v in fila])
+    return carpeta
 
 
 def main():
@@ -865,48 +886,30 @@ def main():
     ch3.height, ch3.width = 8, 16
     ws.add_chart(ch3, "J40")
 
-    # 4. axe por sesión
+    # 4. axe por regla
     ch4 = BarChart()
     ch4.type = "bar"
-    ch4.title = "Reglas de accesibilidad incumplidas por sesión"
-    ch4.y_axis.title = "Reglas"
+    ch4.title = "Sesiones afectadas por regla de accesibilidad"
+    ch4.y_axis.title = "Sesiones"
     fila_ini = fin + 6
-    ws.cell(row=fila_ini - 1, column=1, value="Sesión").font = Font(bold=True, size=9)
-    ws.cell(row=fila_ini - 1, column=2, value="Reglas").font = Font(bold=True, size=9)
-    rr = fila_ini
+    ws.cell(row=fila_ini - 1, column=1, value="Regla").font = Font(bold=True, size=9)
+    ws.cell(row=fila_ini - 1, column=2, value="Sesiones").font = Font(bold=True, size=9)
+    conteo_reglas = {}
     for d in ses:
-        ws.cell(row=rr, column=1, value=f"{d['persona']}-{d['tarea']}").font = Font(size=9)
-        ws.cell(row=rr, column=2, value=(d.get("axe") or {}).get("violaciones", 0)).font = Font(size=9)
+        for regla in (d.get("axe") or {}).get("reglas") or []:
+            conteo_reglas[regla] = conteo_reglas.get(regla, 0) + 1
+    rr = fila_ini
+    for regla, n in sorted(conteo_reglas.items(), key=lambda x: -x[1]):
+        ws.cell(row=rr, column=1, value=regla).font = Font(size=9)
+        ws.cell(row=rr, column=2, value=n).font = Font(size=9)
         rr += 1
     ch4.add_data(Reference(ws, min_col=2, min_row=fila_ini - 1, max_row=rr - 1), titles_from_data=True)
     ch4.set_categories(Reference(ws, min_col=1, min_row=fila_ini, max_row=rr - 1))
-    ch4.height, ch4.width = 10, 16
+    ch4.height, ch4.width = 8, 16
     ws.add_chart(ch4, "J58")
 
-    # 5. Dispersión pasos vs duración
-    disp_ini = rr + 3
-    ws.cell(row=disp_ini - 1, column=1, value="Pasos").font = Font(bold=True, size=9)
-    ws.cell(row=disp_ini - 1, column=2, value="Duración (s)").font = Font(bold=True, size=9)
-    rr2 = disp_ini
-    for d in ses:
-        ws.cell(row=rr2, column=1, value=d["pasos"]).font = Font(size=9)
-        ws.cell(row=rr2, column=2, value=round(d["duracion_ms"] / 1000, 2)).font = Font(size=9)
-        rr2 += 1
-    sc = ScatterChart()
-    sc.title = "Pasos vs duración (¿el tiempo lo explica la torpeza o el diseño?)"
-    sc.x_axis.title = "Pasos"
-    sc.y_axis.title = "Segundos"
-    xref = Reference(ws, min_col=1, min_row=disp_ini, max_row=rr2 - 1)
-    yref = Reference(ws, min_col=2, min_row=disp_ini, max_row=rr2 - 1)
-    serie = Series(yref, xref, title="Sesiones")
-    serie.marker.symbol = "circle"
-    serie.trendline = Trendline(trendlineType="linear", dispRSqr=True)
-    sc.series.append(serie)
-    sc.height, sc.width = 10, 16
-    ws.add_chart(sc, "J78")
-
-    # 6. Torta de resultados
-    pie_ini = rr2 + 3
+    # 5. Torta de resultados
+    pie_ini = rr + 3
     ws.cell(row=pie_ini - 1, column=1, value="Resultado").font = Font(bold=True, size=9)
     ws.cell(row=pie_ini - 1, column=2, value="Sesiones").font = Font(bold=True, size=9)
     ws.cell(row=pie_ini, column=1, value="Éxito")
@@ -920,7 +923,7 @@ def main():
     pie.height, pie.width = 9, 14
     pie.dataLabels = DataLabelList()
     pie.dataLabels.showPercent = True
-    ws.add_chart(pie, "J98")
+    ws.add_chart(pie, "J76")
 
     # ─────────────────────────── Nota metodológica final ───────────────────────────
     r = pie_ini + 4
@@ -938,7 +941,11 @@ def main():
     )
 
     wb.save(XLSX)
+    carpeta_csv = exportar_csv(
+        wb, ["Personas", "Sesiones", "Resumen", "Estadística", "Accesibilidad", "Hallazgos", "Errores"]
+    )
     print(f"Libro generado: {XLSX}")
+    print(f"CSV por hoja en: {carpeta_csv}")
     print(f"Sesiones analizadas: {len(ses)} de {len(datos)} registradas · éxito {exitos}/{len(ses)}")
 
 
