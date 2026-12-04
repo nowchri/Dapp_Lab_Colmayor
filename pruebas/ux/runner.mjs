@@ -49,6 +49,9 @@ const BASES = {
 const PAUSA_ENTRE_SESIONES = Number(args.pausa ?? 5000);
 const REPEAT = Number(args.repeat ?? 1);
 const HEADED = !!args.headed;
+const WORKERS = Math.max(1, Number(args.workers ?? 1));
+// --escala N: N perfiles distintos por tarea, generados a partir de la matriz.
+const ESCALA = Number(args.escala ?? 0);
 
 const DIR_DATOS = join(SALIDA, "datos");
 const DIR_EVID = join(SALIDA, "evidencia", "personas");
@@ -263,44 +266,201 @@ async function preparar(s, rol) {
 }
 
 // ─────────────────────────── datos de apoyo ───────────────────────────
-/**
- * Deja una solicitud pendiente para que el monitor tenga qué aprobar.
- * Es preparación del escenario, no se cuenta como paso de la persona.
- */
-async function sembrarSolicitud(base) {
-  const c = CUENTAS.estudiante;
+async function apiLogin(base, cuenta) {
   try {
-    const login = await fetch(base + "/api/auth/login", {
+    const res = await fetch(base + "/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ correo: c.correo, password: c.password }),
+      body: JSON.stringify({ correo: cuenta.correo, password: cuenta.password }),
     });
-    if (!login.ok) return false;
-    const cookie = login.headers.getSetCookie().map((x) => x.split(";")[0]).join("; ");
+    if (!res.ok) return null;
+    return res.headers.getSetCookie().map((x) => x.split(";")[0]).join("; ");
+  } catch {
+    return null;
+  }
+}
 
+async function apiActivoLibre(base, cookie) {
+  try {
     const inv = await fetch(base + "/api/inventario", { headers: { Cookie: cookie } });
-    const activos = await inv.json();
-    const libre = (Array.isArray(activos) ? activos : activos.items || []).find(
-      (a) => a.estado === "disponible" && a.tipo === "trazable"
-    );
-    if (!libre) return false;
+    const lista = await inv.json();
+    const arr = Array.isArray(lista) ? lista : lista.items || [];
+    const libre = arr.find((a) => a.estado === "disponible" && a.tipo === "trazable");
+    return libre ? libre.id_activo : null;
+  } catch {
+    return null;
+  }
+}
 
+async function apiCrearPrestamo(base, cookie, idActivo, extra = {}) {
+  try {
     const r = await fetch(base + "/api/prestamos", {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: cookie },
       body: JSON.stringify({
-        items: [{ id_activo: libre.id_activo, cantidad: 1 }],
+        items: [{ id_activo: idActivo, cantidad: 1 }],
         materia: "Simulación de usabilidad",
         profesor_encargado: "Profesor de prueba",
         curso_grupo: "Cohorte simulada",
         dias_prestamo: 3,
+        ...extra,
       }),
     });
-    return r.ok;
-  } catch (e) {
-    console.warn("[semilla] no se pudo sembrar la solicitud:", e.message);
-    return false;
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j.id_prestamo || null;
+  } catch {
+    return null;
   }
+}
+
+/** Deja una solicitud pendiente para que el monitor tenga qué aprobar. */
+async function sembrarSolicitud(base) {
+  const cookie = await apiLogin(base, CUENTAS.estudiante);
+  if (!cookie) return false;
+  const activo = await apiActivoLibre(base, cookie);
+  if (!activo) return false;
+  return !!(await apiCrearPrestamo(base, cookie, activo));
+}
+
+/** Deja un préstamo activo (creado y aprobado) para que haya qué devolver. */
+async function sembrarPrestamoActivo(base) {
+  const cookieEst = await apiLogin(base, CUENTAS.estudiante);
+  if (!cookieEst) return false;
+  const activo = await apiActivoLibre(base, cookieEst);
+  if (!activo) return false;
+  const idPrestamo = await apiCrearPrestamo(base, cookieEst, activo);
+  if (!idPrestamo) return false;
+  const cookieMon = await apiLogin(base, CUENTAS.monitor);
+  if (!cookieMon) return false;
+  const r = await fetch(`${base}/api/prestamos/${idPrestamo}/aprobar`, {
+    method: "POST",
+    headers: { Cookie: cookieMon },
+  });
+  return r.ok;
+}
+
+// ─────────────────────────── escalado de perfiles ───────────────────────────
+const EDADES = [18, 20, 22, 24, 27, 31, 36, 42, 48, 54, 60, 66];
+
+const DISPOSITIVOS = [
+  {
+    nombre: "móvil Android",
+    movil: true,
+    emulacion: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true },
+    typeDelay: 35,
+    pausaMs: 900,
+  },
+  {
+    nombre: "portátil 1366×768",
+    movil: false,
+    emulacion: { viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1 },
+    typeDelay: 55,
+    pausaMs: 1800,
+  },
+  {
+    nombre: "escritorio 1920×1080",
+    movil: false,
+    emulacion: { viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1 },
+    typeDelay: 70,
+    pausaMs: 1500,
+  },
+];
+
+const CAPACIDADES = [
+  { nombre: "ninguna", factor: {} },
+  { nombre: "ninguna", factor: {} },
+  { nombre: "baja visión (zoom 150 %)", factor: { zoom: 1.5 } },
+  { nombre: "solo teclado", factor: { keyboardOnly: true } },
+  { nombre: "daltonismo deuteranopía", factor: { colorBlind: "deuteranopia" } },
+  { nombre: "va con prisa", factor: { errorRate: 0.18 } },
+];
+
+// Rol mínimo que exige cada tarea (el resto de tareas no se escalan).
+const ROL_POR_TAREA = {
+  T1: "estudiante",
+  T2: "estudiante",
+  T3: "estudiante",
+  T9: "estudiante",
+  T4: "monitor",
+  T5: "monitor",
+  T7: "monitor",
+  T8: "admin",
+  T10: "admin",
+};
+
+function construirEscalado(porTarea) {
+  const lista = [];
+  let k = 0;
+  for (const tarea of Object.keys(ROL_POR_TAREA)) {
+    // «solo teclado» únicamente donde la tarea se opera con Tab (T4 y T7);
+    // si no, la etiqueta mentiría sobre lo que se emuló.
+    const caps = ["T4", "T7"].includes(tarea)
+      ? CAPACIDADES
+      : CAPACIDADES.filter((c) => !c.factor.keyboardOnly);
+
+    for (let i = 0; i < porTarea; i++) {
+      k++;
+      const edad = EDADES[(i * 3 + k) % EDADES.length];
+      let disp = DISPOSITIVOS[(i + k) % DISPOSITIVOS.length];
+      const cap = caps[(i * 2 + k) % caps.length];
+
+      const factorEdad = 0.65 + (edad - 18) / 60; // 18 años ≈ 0,65 · 66 años ≈ 1,45
+      const emulacion = {
+        ...disp.emulacion,
+        ...cap.factor,
+        typeDelay: Math.round(disp.typeDelay * factorEdad),
+        pausaMs: Math.round(disp.pausaMs * (0.8 + factorEdad * 0.5)),
+        errorRate: cap.factor.errorRate ?? (disp.movil ? 0.08 : 0.05),
+      };
+
+      // Una persona con baja visión o teclado no simula un móvil: se pasa a escritorio.
+      if ((cap.factor.zoom || cap.factor.keyboardOnly) && disp.movil) {
+        disp = DISPOSITIVOS[1];
+        emulacion.viewport = disp.emulacion.viewport;
+        emulacion.deviceScaleFactor = 1;
+        emulacion.isMobile = false;
+        emulacion.hasTouch = false;
+      }
+
+      const etiqueta = `${edad} años · ${disp.nombre}${cap.nombre !== "ninguna" ? " · " + cap.nombre : ""}`;
+      lista.push({
+        persona: {
+          id: "E" + String(k).padStart(2, "0"),
+          etiqueta,
+          edad,
+          rol: ROL_POR_TAREA[tarea],
+          capacidad: cap.nombre,
+          dispositivo: disp.nombre,
+          entorno: "local",
+          emulacion,
+          cuenta: ROL_POR_TAREA[tarea],
+          tareas: [tarea],
+          generado: true,
+        },
+        tarea,
+        corrida: i + 1,
+      });
+    }
+  }
+  return lista;
+}
+
+function construirLista() {
+  if (ESCALA > 0) return construirEscalado(ESCALA);
+  const seleccion = args.todas
+    ? SPEC.personas
+    : SPEC.personas.filter((p) => p.id === (args.persona || "P1"));
+  if (!seleccion.length) {
+    console.error(`No existe la persona ${args.persona}. Disponibles: ${SPEC.personas.map((p) => p.id).join(", ")}`);
+    process.exit(2);
+  }
+  const lista = [];
+  for (const persona of seleccion) {
+    const tareas = args.tarea ? [args.tarea] : persona.tareas;
+    for (let r = 1; r <= REPEAT; r++) for (const t of tareas) lista.push({ persona, tarea: t, corrida: r });
+  }
+  return lista;
 }
 
 // ─────────────────────────── tareas ───────────────────────────
@@ -433,7 +593,14 @@ const TAREAS = {
     await s.ir("/prestamos/devolver");
     s.paso("abrir la lista de devoluciones");
     await dormir(1800);
-    const fila = s.page.locator("tbody tr").first();
+    let fila = s.page.locator("tbody tr").first();
+    if (!(await fila.count())) {
+      // Escenario: hay materiales prestados esperando devolución. Se prepara fuera de medición.
+      await sembrarPrestamoActivo(BASES[s.persona.entorno]);
+      await s.ir("/prestamos/devolver");
+      await dormir(1800);
+      fila = s.page.locator("tbody tr").first();
+    }
     if (!(await fila.count())) return { exito: false, motivo: "no había préstamos por devolver" };
     await fila.click();
     s.paso("abrir el detalle del préstamo");
@@ -711,36 +878,57 @@ async function correrTarea(browser, persona, tareaId, corrida) {
 }
 
 async function main() {
-  const seleccion = args.todas
-    ? SPEC.personas
-    : SPEC.personas.filter((p) => p.id === (args.persona || "P1"));
-  if (!seleccion.length) {
-    console.error(`No existe la persona ${args.persona}. Disponibles: ${SPEC.personas.map((p) => p.id).join(", ")}`);
+  const lista = construirLista();
+  if (!lista.length) {
+    console.error("No hay sesiones que ejecutar. Revisá --persona / --escala.");
     process.exit(2);
   }
 
+  const personas = new Set(lista.map((x) => x.persona.id));
   console.log(`Instrumento: Playwright + axe-core vía Hermes Agent (DeepSeek)`);
   console.log(`Salida: ${SALIDA}`);
-  console.log(`Sesiones: ${seleccion.length} personas · repeticiones ${REPEAT}\n`);
+  console.log(
+    `Sesiones: ${lista.length} · ${personas.size} perfiles · ${WORKERS} en paralelo · ` +
+      `entornos: ${[...new Set(lista.map((x) => x.persona.entorno))].join(", ")}\n`
+  );
+
+  // Se guarda la definición usada: el informe la lee para la hoja de perfiles.
+  const usadas = join(DIR_DATOS, "personas-usadas.json");
+  writeFileSync(
+    usadas,
+    JSON.stringify(
+      [...personas].map((id) => {
+        const p = lista.find((x) => x.persona.id === id).persona;
+        return { ...p, tareas: [...new Set(lista.filter((x) => x.persona.id === id).map((y) => y.tarea))] };
+      }),
+      null,
+      1
+    ),
+    "utf8"
+  );
 
   const browser = await chromium.launch({ channel: "msedge", headless: !HEADED });
-  let total = 0;
-  try {
-    for (const persona of seleccion) {
-      const tareas = args.tarea ? [args.tarea] : persona.tareas;
-      console.log(`\n── ${persona.id} · ${persona.etiqueta} [${persona.entorno}] → ${tareas.join(", ")}`);
-      for (let r = 1; r <= REPEAT; r++) {
-        for (const t of tareas) {
-          await correrTarea(browser, persona, t, r);
-          total++;
-          if (PAUSA_ENTRE_SESIONES) await dormir(PAUSA_ENTRE_SESIONES);
-        }
-      }
+  const cola = [...lista];
+  let hechas = 0;
+  const total = lista.length;
+
+  const worker = async (n) => {
+    while (cola.length) {
+      const { persona, tarea, corrida } = cola.shift();
+      log(`[w${n}] ${persona.id} ${tarea} · ${persona.etiqueta}`);
+      await correrTarea(browser, persona, tarea, corrida);
+      hechas++;
+      log(`[w${n}] avance ${hechas}/${total}`);
+      if (PAUSA_ENTRE_SESIONES) await dormir(PAUSA_ENTRE_SESIONES);
     }
+  };
+
+  try {
+    await Promise.all(Array.from({ length: Math.min(WORKERS, total) }, (_, i) => worker(i + 1)));
   } finally {
     await browser.close();
   }
-  console.log(`\n${total} sesiones registradas en ${JSONL}`);
+  console.log(`\n${hechas} sesiones registradas en ${JSONL}`);
 }
 
 main().catch((e) => {

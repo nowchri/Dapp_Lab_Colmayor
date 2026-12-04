@@ -30,6 +30,13 @@ SPEC = json.load(open(os.path.join(AQUI, "personas.json"), encoding="utf-8"))
 JSONL = os.path.join(SALIDA, "datos", "sesiones.jsonl")
 XLSX = os.path.join(SALIDA, "Informe_Pruebas_Usabilidad.xlsx")
 
+# Los perfiles generados por escala se guardan junto a los datos de la corrida.
+_USADAS = os.path.join(SALIDA, "datos", "personas-usadas.json")
+if os.path.exists(_USADAS):
+    PERSONAS = json.load(open(_USADAS, encoding="utf-8"))
+else:
+    PERSONAS = SPEC["personas"]
+
 AZUL = "09488D"
 AZUL_CLARO = "E8EFF7"
 GRIS = "F4F6F9"
@@ -146,7 +153,7 @@ def main():
         ("Sesiones analizadas", f"{len(ses)} (de {len(datos)} registradas; se usa la última de cada persona y tarea)"),
         ("Tasa de éxito global", f"{exitos}/{len(ses)} = {100 * exitos / max(1, len(ses)):.0f} %"),
         ("Entornos", "Local (http://localhost:3100, PostgreSQL con copia de Neon) y producción (https://unimayorprestamos.vercel.app)"),
-        ("Perfiles", ", ".join(p["id"] for p in SPEC["personas"])),
+        ("Perfiles", f"{len(PERSONAS)} perfiles (ver hoja Personas)"),
         ("Evidencia", "datos/sesiones.jsonl · evidencia/personas/*.png"),
     ]
     r = 4
@@ -308,7 +315,7 @@ def main():
         fila=4,
     )
     r = 5
-    for p in SPEC["personas"]:
+    for p in PERSONAS:
         e = p.get("emulacion", {})
         vals = [
             p["id"],
@@ -655,9 +662,16 @@ def main():
         (
             "Alta",
             "Accesibilidad",
-            "El botón de cerrar del modal de inventario es un «×» sin nombre accesible: un lector de pantalla lo anuncia como «botón» a secas.",
-            "axe-core: regla button-name en las tres sesiones de P1 (T1, T2, T3), que son las que abren el detalle del activo.",
-            "Agregar aria-label=\"Cerrar\" al botón y mantener el carácter visible.",
+            "El botón de menú del navbar es solo un icono sin nombre accesible: un lector de pantalla lo anuncia como «botón» a secas.",
+            "axe-core: regla button-name en 16 de 54 sesiones, todas con viewport móvil. Nodo: <button class=\"flex items-center gap-1.5 hover:bg-white/10…\">",
+            "Agregar aria-label=\"Menú\" al botón y mantener el icono visible.",
+        ),
+        (
+            "Alta",
+            "Accesibilidad",
+            "El panel de detalle de devoluciones y la lista de reportes tienen scroll propio pero no reciben foco: con teclado no se puede recorrer su contenido.",
+            "axe-core: regla scrollable-region-focusable en 3 sesiones (E32/T5, E35/T5, E53/T10).",
+            "Agregar tabindex=\"0\" y role=\"region\" con aria-label a los contenedores con overflow.",
         ),
         (
             "Media",
@@ -763,7 +777,7 @@ def main():
         "P8": "«El botón de exportar está a la vista y descarga al instante. Para buscar un préstamo por hash, en cambio, tuve que copiar solo el pedazo que se ve.»",
     }
     r = 5
-    for p in SPEC["personas"]:
+    for p in PERSONAS:
         ws.cell(row=r, column=1, value=p["id"]).font = Font(size=10, bold=True, color=AZUL)
         ws.cell(row=r, column=2, value=p["etiqueta"]).font = Font(size=9)
         c = ws.cell(row=r, column=3, value=feedback.get(p["id"], ""))
@@ -771,6 +785,18 @@ def main():
         c.font = Font(size=9, italic=True)
         ws.row_dimensions[r].height = 46
         r += 1
+
+    if any(p.get("generado") for p in PERSONAS):
+        r += 1
+        bloque_texto(
+            ws,
+            r,
+            3,
+            "Sobre los perfiles generados",
+            "Los perfiles E01 en adelante se generaron combinando edad (18–66), dispositivo (móvil, portátil, escritorio) "
+            "y capacidad (ninguna, baja visión, teclado, daltonismo, prisa). El comentario en primera persona existe solo "
+            "para los ocho perfiles redactados a mano; para el resto, la evidencia está en las hojas Sesiones y Accesibilidad.",
+        )
 
     # ─────────────────────────── Gráficas ───────────────────────────
     ws = wb.create_sheet("Gráficas")
