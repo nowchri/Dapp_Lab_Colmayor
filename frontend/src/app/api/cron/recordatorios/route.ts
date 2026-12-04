@@ -110,7 +110,50 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    return NextResponse.json({ ok: true, enviados, eliminadas });
+    // ── Alertas de mora: una sola vez por préstamo, desde el cron ──
+    // (antes las disparaba GET /api/prestamos al abrir la página)
+    const { sendAlertaMora } = await import("@/lib/email");
+    const mora = await pool.query(
+      `SELECT p.id_prestamo, p.fecha_limite, p.materia, p.profesor_encargado, p.curso_grupo,
+              pe.nombre_completo, pe.cedula, pe.correo_institucional, pe.telefono, pe.programa_academico
+       FROM prestamos p
+       JOIN perfiles pe ON pe.id_perfil = p.id_estudiante
+       WHERE p.estado_general = 'mora' AND p.mora_notificada IS NULL`
+    );
+
+    let moras = 0;
+    for (const r of mora.rows) {
+      const items = await pool.query(
+        `SELECT a.nombre_activo, dp.cantidad_entregada, a.tipo
+         FROM detalles_prestamo dp JOIN activos a ON a.id_activo = dp.id_activo
+         WHERE dp.id_prestamo = $1 AND dp.esta_devuelto = false`,
+        [r.id_prestamo]
+      );
+      const dias = Math.ceil((Date.now() - new Date(r.fecha_limite).getTime()) / 86400000);
+      const ok = await sendAlertaMora({
+        estudiante_nombre: r.nombre_completo,
+        estudiante_cedula: r.cedula,
+        estudiante_correo: r.correo_institucional,
+        estudiante_telefono: r.telefono,
+        estudiante_programa: r.programa_academico,
+        monitor_nombre: "Sistema",
+        materia: r.materia,
+        profesor_encargado: r.profesor_encargado,
+        curso_grupo: r.curso_grupo,
+        fecha_inicio: new Date().toISOString(),
+        fecha_limite: r.fecha_limite,
+        dias_mora: Math.max(dias, 0),
+        items: items.rows.map((i: any) => ({ activo_nombre: i.nombre_activo, cantidad: i.cantidad_entregada, activo_tipo: i.tipo })),
+      }).catch(() => false);
+
+      // Si el correo no salió (SMTP sin configurar), no se marca: se reintenta mañana.
+      if (ok) {
+        await pool.query(`UPDATE prestamos SET mora_notificada = NOW() WHERE id_prestamo = $1`, [r.id_prestamo]);
+        moras++;
+      }
+    }
+
+    return NextResponse.json({ ok: true, enviados, eliminadas, moras });
   } catch (e: any) {
     console.error("[cron/recordatorios]", e);
     return NextResponse.json({ error: "Error interno" }, { status: 500 });
