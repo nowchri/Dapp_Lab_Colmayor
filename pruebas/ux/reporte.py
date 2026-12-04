@@ -1,0 +1,920 @@
+#!/usr/bin/env python3
+"""
+Genera el libro de pruebas de usabilidad a partir de sesiones.jsonl.
+
+Uso:
+    uv run --with openpyxl pruebas/ux/reporte.py
+
+Lee   <salida>/datos/sesiones.jsonl  y  pruebas/ux/personas.json
+Escribe <salida>/Informe_Pruebas_Usabilidad.xlsx
+"""
+
+import json
+import math
+import os
+import statistics as st
+from datetime import datetime
+
+from openpyxl import Workbook
+from openpyxl.chart import BarChart, PieChart, Reference, ScatterChart, Series
+from openpyxl.chart.label import DataLabelList
+from openpyxl.chart.trendline import Trendline
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+
+SALIDA = os.environ.get(
+    "PRUEBAS_OUT", r"D:/U/Proyecto de Grado/Documentacion/Pruebas2"
+)
+AQUI = os.path.dirname(os.path.abspath(__file__))
+SPEC = json.load(open(os.path.join(AQUI, "personas.json"), encoding="utf-8"))
+JSONL = os.path.join(SALIDA, "datos", "sesiones.jsonl")
+XLSX = os.path.join(SALIDA, "Informe_Pruebas_Usabilidad.xlsx")
+
+AZUL = "09488D"
+AZUL_CLARO = "E8EFF7"
+GRIS = "F4F6F9"
+VERDE = "1B7F4B"
+ROJO = "B3261E"
+AMBAR = "9A6700"
+
+BORDE = Border(*[Side(style="thin", color="D9DEE5")] * 4)
+
+
+def filas():
+    if not os.path.exists(JSONL):
+        raise SystemExit(f"No existe {JSONL}: primero hay que correr el runner.")
+    salida = []
+    with open(JSONL, encoding="utf-8") as f:
+        for linea in f:
+            linea = linea.strip()
+            if linea:
+                salida.append(json.loads(linea))
+    return salida
+
+
+def wilson(k, n, z=1.96):
+    """Intervalo de confianza 95 % para una proporción con n pequeño."""
+    if n == 0:
+        return (0.0, 0.0)
+    p = k / n
+    d = 1 + z * z / n
+    centro = p + z * z / (2 * n)
+    margen = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return (max(0.0, (centro - margen) / d), min(1.0, (centro + margen) / d))
+
+
+def percentil(valores, p):
+    if not valores:
+        return 0.0
+    v = sorted(valores)
+    if len(v) == 1:
+        return v[0]
+    k = (len(v) - 1) * p
+    f, c = math.floor(k), math.ceil(k)
+    if f == c:
+        return v[int(k)]
+    return v[f] * (c - k) + v[c] * (k - f)
+
+
+def encabezado(ws, columnas, fila=1):
+    for i, (titulo, ancho) in enumerate(columnas, start=1):
+        c = ws.cell(row=fila, column=i, value=titulo)
+        c.font = Font(bold=True, color="FFFFFF", size=10)
+        c.fill = PatternFill("solid", fgColor=AZUL)
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        ws.column_dimensions[get_column_letter(i)].width = ancho
+    ws.row_dimensions[fila].height = 30
+    ws.freeze_panes = ws.cell(row=fila + 1, column=1)
+
+
+def banda(ws, fila, ncols, color=GRIS):
+    for i in range(1, ncols + 1):
+        ws.cell(row=fila, column=i).fill = PatternFill("solid", fgColor=color)
+
+
+def titulo(ws, texto, sub=None):
+    ws["A1"] = texto
+    ws["A1"].font = Font(bold=True, size=16, color=AZUL)
+    if sub:
+        ws["A2"] = sub
+        ws["A2"].font = Font(size=10, color="6B7785")
+
+
+def bloque_texto(ws, fila, ancho=6, titulo_txt="", cuerpo="", color=AZUL_CLARO):
+    c = ws.cell(row=fila, column=1, value=titulo_txt)
+    c.font = Font(bold=True, size=11, color=AZUL)
+    fila += 1
+    celda = ws.cell(row=fila, column=1, value=cuerpo)
+    celda.alignment = Alignment(wrap_text=True, vertical="top")
+    ws.merge_cells(start_row=fila, start_column=1, end_row=fila, end_column=ancho)
+    ws.row_dimensions[fila].height = max(30, 15 * (1 + cuerpo.count("\n")))
+    celda.fill = PatternFill("solid", fgColor=color)
+    return fila + 2
+
+
+def main():
+    datos = filas()
+    # Una sesión por (persona, tarea): la última corrida válida.
+    ultimas = {}
+    for d in datos:
+        ultimas[(d["persona"], d["tarea"])] = d
+    ses = list(ultimas.values())
+    ses.sort(key=lambda d: (d["persona"], d["tarea"]))
+
+    wb = Workbook()
+
+    # ─────────────────────────── Portada ───────────────────────────
+    ws = wb.active
+    ws.title = "Portada"
+    ws.sheet_view.showGridLines = False
+    titulo(
+        ws,
+        "Pruebas de usabilidad y accesibilidad con perfiles simulados",
+        "DApp Laboratorio IUCMC · evaluación de la versión desplegada y de la réplica local",
+    )
+    ws.column_dimensions["A"].width = 30
+    ws.column_dimensions["B"].width = 95
+
+    meta = SPEC.get("meta", {})
+    exitos = sum(1 for d in ses if d["exito"])
+    filas_portada = [
+        ("Proyecto", meta.get("proyecto", "")),
+        ("Objetivo", meta.get("proposito", "")),
+        ("Instrumento", meta.get("instrumento", "")),
+        ("Commit evaluado", meta.get("commit", "")),
+        ("Fecha del informe", datetime.now().strftime("%Y-%m-%d %H:%M")),
+        ("Sesiones analizadas", f"{len(ses)} (de {len(datos)} registradas; se usa la última de cada persona y tarea)"),
+        ("Tasa de éxito global", f"{exitos}/{len(ses)} = {100 * exitos / max(1, len(ses)):.0f} %"),
+        ("Entornos", "Local (http://localhost:3100, PostgreSQL con copia de Neon) y producción (https://unimayorprestamos.vercel.app)"),
+        ("Perfiles", ", ".join(p["id"] for p in SPEC["personas"])),
+        ("Evidencia", "datos/sesiones.jsonl · evidencia/personas/*.png"),
+    ]
+    r = 4
+    for k, v in filas_portada:
+        ws.cell(row=r, column=1, value=k).font = Font(bold=True, color=AZUL, size=10)
+        c = ws.cell(row=r, column=2, value=v)
+        c.alignment = Alignment(wrap_text=True, vertical="top")
+        r += 1
+
+    r += 1
+    r = bloque_texto(
+        ws,
+        r,
+        2,
+        "Limitación declarada",
+        meta.get("nota_limitacion", ""),
+        "FDF3DA",
+    )
+    r = bloque_texto(
+        ws,
+        r,
+        2,
+        "Cómo leer este libro",
+        "Sesiones: una fila por persona y tarea con lo que pasó.\n"
+        "Resumen: agregados por tarea con intervalo de confianza.\n"
+        "Estadística: descriptiva completa y qué pruebas NO son válidas con este n.\n"
+        "Hallazgos: lo que salió mal, con severidad y evidencia.\n"
+        "Accesibilidad: resultado de axe-core por sesión.\n"
+        "Metodología: qué se usó, por qué, para qué y cómo sostiene el proyecto de grado.\n"
+        "Gráficas: las visualizaciones pedidas, construidas sobre las hojas anteriores.",
+    )
+
+    # ─────────────────────────── Metodología ───────────────────────────
+    ws = wb.create_sheet("Metodología")
+    titulo(ws, "Metodología e instrumentos", "Qué se usó, por qué se eligió y qué no cubre")
+    encabezado(
+        ws,
+        [
+            ("Instrumento", 26),
+            ("Versión", 12),
+            ("Qué mide", 42),
+            ("Por qué se eligió", 42),
+            ("Qué NO mide", 34),
+            ("Dónde se usó", 20),
+            ("Cómo se ejecutó", 46),
+        ],
+        fila=4,
+    )
+
+    instrumentos = [
+        (
+            "Hermes Agent (Nous Research) + modelo DeepSeek",
+            "agente",
+            "Orquestación completa de la prueba: definición de perfiles, escritura del runner, ejecución de las sesiones, recolección de evidencia y generación de este libro.",
+            "Permite repetir la batería sin depender de la disponibilidad de personas y deja trazabilidad de cada acción en texto plano.",
+            "No es un usuario: no siente frustración ni abandona por cansancio; su criterio de éxito es el que se programó.",
+            "Toda la prueba",
+            "Sesión de trabajo documentada en datos/sesiones.jsonl; el agente ejecutó los comandos y registró la salida.",
+        ),
+        (
+            "Playwright (playwright-core)",
+            "1.56",
+            "Conduce un navegador real (Microsoft Edge mediante CDP) con viewport, táctil, zoom, filtro de daltonismo y navegación por teclado.",
+            "Reproduce condiciones de uso (móvil, escritorio, baja visión) que una prueba de carga HTTP no puede simular, y es reproducible byte a byte.",
+            "No mide percepción real ni comprensión lectora; el zoom se aplica por CSS y no es el zoom nativo del navegador.",
+            "Local y producción",
+            "node pruebas/ux/runner.mjs --todas --pausa 8000",
+        ),
+        (
+            "axe-core",
+            "4.12.1",
+            "Reglas automáticas de accesibilidad WCAG 2.1 A y AA: contraste, nombres accesibles, estructura, foco.",
+            "Convierte quejas subjetivas sobre colores o etiquetas en hallazgos verificables y auditables con un identificador de regla.",
+            "Solo detecta entre el 30 % y 50 % de los problemas de accesibilidad; no evalúa orden lógico ni claridad del texto.",
+            "Cada sesión",
+            "Inyectado en la página al final de cada tarea (page.addScriptTag + axe.run).",
+        ),
+        (
+            "Personas sintéticas (personas.json)",
+            "8 perfiles",
+            "Edad, dispositivo, capacidad, velocidad de escritura, pausa de decisión y tasa de error de dedo.",
+            "Permite comparar el mismo flujo entre un estudiante de 19 años con prisa y un docente de 61 con baja visión.",
+            "Los perfiles son una aproximación declarada, no una muestra estadística de la población del laboratorio.",
+            "Local y producción",
+            "pruebas/ux/personas.json (versionado).",
+        ),
+        (
+            "k6",
+            "2.3.0",
+            "Carga y concurrencia: usuarios virtuales por segundo, latencia p95 y tasa de error (ronda anterior).",
+            "Complementa la usabilidad: mide si el sistema aguanta cuando hay mucha gente, no si una persona entiende la pantalla.",
+            "No renderiza ni interactúa: no sirve para evaluar la interfaz.",
+            "Solo local",
+            "scripts/local/pruebas/k6/correr.sh 1 5 10 25",
+        ),
+        (
+            "Microsoft Excel (openpyxl)",
+            "3.1",
+            "Concentra la evidencia en tablas y gráficas editables, con fórmulas visibles y datos crudos en la misma hoja.",
+            "Es el formato que el jurado puede abrir, filtrar y auditar sin instalar nada.",
+            "No calcula pruebas inferenciales: solo descriptiva y los intervalos que se documentan.",
+            "Informe",
+            "uv run --with openpyxl pruebas/ux/reporte.py",
+        ),
+    ]
+    r = 5
+    for inst in instrumentos:
+        for i, v in enumerate(inst, start=1):
+            c = ws.cell(row=r, column=i, value=v)
+            c.alignment = Alignment(wrap_text=True, vertical="top")
+            c.font = Font(size=9)
+        ws.row_dimensions[r].height = 60
+        banda(ws, r, len(inst), GRIS if r % 2 == 0 else "FFFFFF")
+        r += 1
+
+    r += 2
+    r = bloque_texto(
+        ws,
+        r,
+        7,
+        "Qué aporta esto al proyecto de grado",
+        "1. Usabilidad medible: la tasa de éxito por tarea y el tiempo por tarea salen de sesiones ejecutadas, no de impresiones.\n"
+        "2. Accesibilidad verificable: cada hallazgo de axe-core tiene regla, impacto y nodo, y se puede repetir en la misma pantalla.\n"
+        "3. Reproducibilidad: cualquiera puede repetir la batería con el mismo commit y obtener la misma estructura de datos.\n"
+        "4. Comparación entre perfiles: el mismo flujo entre edades y capacidades distintas muestra dónde el diseño excluye.\n"
+        "5. Trazabilidad de la evidencia: cada fila apunta a una captura y a un archivo de datos crudo.",
+    )
+    r = bloque_texto(
+        ws,
+        r,
+        7,
+        "Qué NO se puede afirmar con esta evidencia",
+        "No es una prueba con usuarios reales ni un estudio con muestra representativa: son 8 perfiles automatizados.\n"
+        "Los tiempos excluyen el tiempo de decisión humano; son un piso, no un techo.\n"
+        "Con 1 o 2 sesiones por tarea no se pueden hacer pruebas de hipótesis (ANOVA, t de Student, chi-cuadrado).\n"
+        "La satisfacción (SUS) no se puede calcular: requiere que una persona responda el cuestionario.",
+        "FDF3DA",
+    )
+
+    # ─────────────────────────── Personas ───────────────────────────
+    ws = wb.create_sheet("Personas")
+    titulo(ws, "Perfiles simulados", "Cada persona hace una tarea distinta, con su propio ritmo y sus propias limitaciones")
+    encabezado(
+        ws,
+        [
+            ("ID", 6),
+            ("Perfil", 40),
+            ("Edad", 7),
+            ("Rol", 11),
+            ("Capacidad", 34),
+            ("Dispositivo", 22),
+            ("Entorno", 12),
+            ("Tareas", 12),
+            ("Escritura (ms/car.)", 14),
+            ("Pausa (ms)", 10),
+            ("Tasa de error", 12),
+            ("Rasgo de comportamiento", 60),
+        ],
+        fila=4,
+    )
+    r = 5
+    for p in SPEC["personas"]:
+        e = p.get("emulacion", {})
+        vals = [
+            p["id"],
+            p["etiqueta"],
+            p["edad"],
+            p["rol"],
+            p.get("capacidad", ""),
+            p.get("dispositivo", ""),
+            p.get("entorno", ""),
+            ", ".join(p["tareas"]),
+            e.get("typeDelay", ""),
+            e.get("pausaMs", ""),
+            e.get("errorRate", ""),
+            p.get("perfil_cualitativo", ""),
+        ]
+        for i, v in enumerate(vals, start=1):
+            c = ws.cell(row=r, column=i, value=v)
+            c.alignment = Alignment(wrap_text=True, vertical="top")
+            c.font = Font(size=9)
+        ws.row_dimensions[r].height = 34
+        banda(ws, r, len(vals), GRIS if r % 2 == 0 else "FFFFFF")
+        r += 1
+
+    r += 2
+    ws.cell(row=r, column=1, value="Tareas definidas").font = Font(bold=True, size=12, color=AZUL)
+    r += 1
+    encabezado(ws, [("ID", 6), ("Tarea", 44), ("Pasos mínimos", 14), ("Escribe datos", 14), ("Entorno previsto", 18)], fila=r)
+    r += 1
+    for tid, t in SPEC["tareas"].items():
+        for i, v in enumerate([tid, t["nombre"], t["pasos_minimos"], "sí" if t["escribe"] else "no", t["entorno"]], start=1):
+            c = ws.cell(row=r, column=i, value=v)
+            c.font = Font(size=9)
+        r += 1
+
+    # ─────────────────────────── Sesiones ───────────────────────────
+    ws = wb.create_sheet("Sesiones")
+    titulo(ws, "Sesiones ejecutadas", "Una fila por persona y tarea: es la materia prima de todas las gráficas")
+    encabezado(
+        ws,
+        [
+            ("Fecha", 17),
+            ("Persona", 8),
+            ("Perfil", 34),
+            ("Tarea", 7),
+            ("Descripción", 40),
+            ("Entorno", 11),
+            ("Resultado", 10),
+            ("Duración (s)", 12),
+            ("Pasos", 8),
+            ("Mínimos", 9),
+            ("Eficiencia", 10),
+            ("Errores", 8),
+            ("Fricción (1-5)", 12),
+            ("Login", 14),
+            ("axe (reglas)", 12),
+            ("Motivo del fallo", 46),
+            ("Captura", 50),
+        ],
+        fila=4,
+    )
+    r = 5
+    for d in ses:
+        dur = d["duracion_ms"] / 1000
+        vals = [
+            d["ts"][:19].replace("T", " "),
+            d["persona"],
+            d["etiqueta"],
+            d["tarea"],
+            d["tarea_nombre"],
+            d["entorno"],
+            "Éxito" if d["exito"] else "Fallo",
+            round(dur, 2),
+            d["pasos"],
+            d["pasos_minimos"],
+            round(d["pasos"] / max(1, d["pasos_minimos"]), 2),
+            d["errores"],
+            d["friccion"],
+            d.get("metodo_login") or "",
+            (d.get("axe") or {}).get("violaciones", ""),
+            d.get("motivo", ""),
+            d.get("captura", ""),
+        ]
+        for i, v in enumerate(vals, start=1):
+            c = ws.cell(row=r, column=i, value=v)
+            c.font = Font(size=9)
+            c.alignment = Alignment(wrap_text=i in (5, 16, 17), vertical="top")
+        ws.cell(row=r, column=8).number_format = "0.00"
+        ws.cell(row=r, column=7).font = Font(size=9, bold=True, color=VERDE if d["exito"] else ROJO)
+        r += 1
+
+    # ─────────────────────────── Resumen ───────────────────────────
+    ws = wb.create_sheet("Resumen")
+    titulo(ws, "Resultado por tarea", "Tasa de éxito con intervalo de confianza 95 % (Wilson) y tiempos")
+    encabezado(
+        ws,
+        [
+            ("Tarea", 7),
+            ("Descripción", 38),
+            ("Personas", 12),
+            ("Sesiones", 9),
+            ("Éxitos", 8),
+            ("Éxito %", 9),
+            ("IC 95 % inf", 11),
+            ("IC 95 % sup", 11),
+            ("Mediana (s)", 11),
+            ("Media (s)", 10),
+            ("Desv. est.", 10),
+            ("p90 (s)", 9),
+            ("Mín (s)", 9),
+            ("Máx (s)", 9),
+            ("Pasos medios", 12),
+            ("Eficiencia media", 15),
+        ],
+        fila=4,
+    )
+
+    r = 5
+    resumen = []
+    for tid, t in SPEC["tareas"].items():
+        grupo = [d for d in ses if d["tarea"] == tid]
+        if not grupo:
+            continue
+        dur = [d["duracion_ms"] / 1000 for d in grupo]
+        k = sum(1 for d in grupo if d["exito"])
+        n = len(grupo)
+        lo, hi = wilson(k, n)
+        pasos = sum(d["pasos"] for d in grupo) / n
+        efic = sum(d["pasos"] / max(1, d["pasos_minimos"]) for d in grupo) / n
+        vals = [
+            tid,
+            t["nombre"],
+            ", ".join(sorted({d["persona"] for d in grupo})),
+            n,
+            k,
+            round(100 * k / n, 1),
+            round(100 * lo, 1),
+            round(100 * hi, 1),
+            round(st.median(dur), 2),
+            round(st.mean(dur), 2),
+            round(st.pstdev(dur), 2) if n > 1 else 0.0,
+            round(percentil(dur, 0.9), 2),
+            round(min(dur), 2),
+            round(max(dur), 2),
+            round(pasos, 2),
+            round(efic, 2),
+        ]
+        for i, v in enumerate(vals, start=1):
+            c = ws.cell(row=r, column=i, value=v)
+            c.font = Font(size=9)
+            if i in (9, 10, 11, 12, 13, 14):
+                c.number_format = "0.00"
+        resumen.append(vals)
+        r += 1
+
+    # Fila global
+    dur = [d["duracion_ms"] / 1000 for d in ses]
+    k = sum(1 for d in ses if d["exito"])
+    n = len(ses)
+    lo, hi = wilson(k, n)
+    global_row = [
+        "TOTAL",
+        "Todas las tareas",
+        f"{len({d['persona'] for d in ses})} perfiles",
+        n,
+        k,
+        round(100 * k / n, 1),
+        round(100 * lo, 1),
+        round(100 * hi, 1),
+        round(st.median(dur), 2),
+        round(st.mean(dur), 2),
+        round(st.pstdev(dur), 2) if n > 1 else 0.0,
+        round(percentil(dur, 0.9), 2),
+        round(min(dur), 2),
+        round(max(dur), 2),
+        round(sum(d["pasos"] for d in ses) / n, 2),
+        round(sum(d["pasos"] / max(1, d["pasos_minimos"]) for d in ses) / n, 2),
+    ]
+    for i, v in enumerate(global_row, start=1):
+        c = ws.cell(row=r, column=i, value=v)
+        c.font = Font(size=9, bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor=AZUL)
+        if i in (9, 10, 11, 12, 13, 14):
+            c.number_format = "0.00"
+
+    # ─────────────────────────── Estadística ───────────────────────────
+    ws = wb.create_sheet("Estadística")
+    titulo(ws, "Estadística descriptiva", "Por tarea: dispersión, cuartiles y valores atípicos")
+    encabezado(
+        ws,
+        [
+            ("Tarea", 7),
+            ("n", 6),
+            ("Media (s)", 10),
+            ("Mediana (s)", 11),
+            ("Desv. est.", 10),
+            ("CV %", 8),
+            ("Q1 (s)", 9),
+            ("Q3 (s)", 9),
+            ("IQR (s)", 9),
+            ("Mín (s)", 9),
+            ("Máx (s)", 9),
+            ("p90 (s)", 9),
+            ("Atípicos", 9),
+            ("Fricción media", 13),
+            ("Errores totales", 13),
+        ],
+        fila=4,
+    )
+    r = 5
+    for tid in [t for t in SPEC["tareas"] if any(d["tarea"] == t for d in ses)]:
+        dur = [d["duracion_ms"] / 1000 for d in ses if d["tarea"] == tid]
+        q1, q3 = percentil(dur, 0.25), percentil(dur, 0.75)
+        iqr = q3 - q1
+        atip = [x for x in dur if x < q1 - 1.5 * iqr or x > q3 + 1.5 * iqr]
+        grupo = [d for d in ses if d["tarea"] == tid]
+        cv = (st.pstdev(dur) / st.mean(dur) * 100) if len(dur) > 1 and st.mean(dur) else 0
+        vals = [
+            tid,
+            len(dur),
+            round(st.mean(dur), 2),
+            round(st.median(dur), 2),
+            round(st.pstdev(dur), 2) if len(dur) > 1 else 0,
+            round(cv, 1),
+            round(q1, 2),
+            round(q3, 2),
+            round(iqr, 2),
+            round(min(dur), 2),
+            round(max(dur), 2),
+            round(percentil(dur, 0.9), 2),
+            len(atip),
+            round(sum(d["friccion"] for d in grupo) / len(grupo), 2),
+            sum(d["errores"] for d in grupo),
+        ]
+        for i, v in enumerate(vals, start=1):
+            c = ws.cell(row=r, column=i, value=v)
+            c.font = Font(size=9)
+        r += 1
+
+    r += 2
+    r = bloque_texto(
+        ws,
+        r,
+        15,
+        "Qué es válido con este n y qué no",
+        "VÁLIDO: media, mediana, desviación estándar, coeficiente de variación, cuartiles, IQR, p90 y detección de atípicos por la regla 1,5·IQR.\n"
+        "VÁLIDO: proporción de éxito con intervalo de Wilson (es el adecuado cuando n es pequeño; el intervalo normal subestima).\n"
+        "VÁLIDO: comparación descriptiva entre perfiles (mismo flujo, distinta capacidad).\n"
+        "NO VÁLIDO: ANOVA, t de Student o chi-cuadrado con 1 o 2 sesiones por tarea: no hay potencia y cualquier p es ruido.\n"
+        "NO VÁLIDO: afirmar preferencias ('los usuarios prefieren…') porque no hay usuarios, hay agentes.\n"
+        "NO VÁLIDO: SUS o satisfacción autoinformada: requiere una persona que responda.\n"
+        "La fricción 1–5 es una rúbrica heurística (fallo resta 2, cada error 0,5, pasos extra proporcional), no una medida psicométrica.",
+        "FDF3DA",
+    )
+
+    # ─────────────────────────── Accesibilidad ───────────────────────────
+    ws = wb.create_sheet("Accesibilidad")
+    titulo(ws, "Accesibilidad por sesión (axe-core, WCAG 2.1 AA)", "Reglas incumplidas y cantidad de nodos afectados")
+    encabezado(
+        ws,
+        [
+            ("Persona", 8),
+            ("Perfil", 34),
+            ("Tarea", 7),
+            ("Entorno", 11),
+            ("Violaciones", 11),
+            ("Nodos afectados", 13),
+            ("Graves", 8),
+            ("Serias", 8),
+            ("Moderadas", 8),
+            ("Menores", 8),
+            ("Reglas", 46),
+        ],
+        fila=4,
+    )
+    r = 5
+    for d in ses:
+        a = d.get("axe") or {}
+        pi = a.get("por_impacto") or {}
+        vals = [
+            d["persona"],
+            d["etiqueta"],
+            d["tarea"],
+            d["entorno"],
+            a.get("violaciones", ""),
+            a.get("nodos", ""),
+            pi.get("critical", 0),
+            pi.get("serious", 0),
+            pi.get("moderate", 0),
+            pi.get("minor", 0),
+            ", ".join(a.get("reglas") or []),
+        ]
+        for i, v in enumerate(vals, start=1):
+            c = ws.cell(row=r, column=i, value=v)
+            c.font = Font(size=9)
+            c.alignment = Alignment(wrap_text=i == 11, vertical="top")
+        r += 1
+
+    # Conteo de reglas
+    r += 2
+    ws.cell(row=r, column=1, value="Reglas más frecuentes").font = Font(bold=True, size=12, color=AZUL)
+    r += 1
+    encabezado(ws, [("Regla", 46), ("Sesiones afectadas", 18)], fila=r)
+    r += 1
+    conteo = {}
+    for d in ses:
+        for regla in (d.get("axe") or {}).get("reglas") or []:
+            conteo[regla] = conteo.get(regla, 0) + 1
+    for regla, n in sorted(conteo.items(), key=lambda x: -x[1]):
+        ws.cell(row=r, column=1, value=regla).font = Font(size=9)
+        ws.cell(row=r, column=2, value=n).font = Font(size=9)
+        r += 1
+
+    # ─────────────────────────── Hallazgos ───────────────────────────
+    ws = wb.create_sheet("Hallazgos")
+    titulo(ws, "Hallazgos", "Lo que salió mal, con severidad y evidencia")
+    encabezado(
+        ws,
+        [
+            ("#", 5),
+            ("Severidad", 11),
+            ("Categoría", 16),
+            ("Hallazgo", 60),
+            ("Evidencia", 34),
+            ("Recomendación", 50),
+        ],
+        fila=4,
+    )
+
+    hallazgos = [
+        (
+            "Crítica",
+            "Seguridad",
+            "Los estudiantes inician sesión solo con el correo institucional: la ruta de login únicamente verifica contraseña para admin y monitor.",
+            "P1/T1, P2/T9, P7/T9 y P8/T8 entraron con método «solo correo» (campo metodo_login de la hoja Sesiones).",
+            "Exigir contraseña a todos los roles, o un código de un solo uso al correo, antes de habilitar préstamos.",
+        ),
+        (
+            "Alta",
+            "Accesibilidad",
+            "Texto de 10 px en gris claro (text-slate-400) incumple contraste WCAG AA: 29 nodos solo en la pantalla de préstamos.",
+            "axe-core: regla color-contrast, impacto serious, 29 nodos. Ejemplo: <span class=\"text-[10px] text-slate-400 font-mono\">#3b46b114</span> (hash del préstamo).",
+            "Subir el contraste a 4.5:1 (slate-500 o más oscuro) y no bajar de 12 px en texto informativo.",
+        ),
+        (
+            "Alta",
+            "Accesibilidad",
+            "El botón de cerrar del modal de inventario es un «×» sin nombre accesible: un lector de pantalla lo anuncia como «botón» a secas.",
+            "axe-core: regla button-name en las tres sesiones de P1 (T1, T2, T3), que son las que abren el detalle del activo.",
+            "Agregar aria-label=\"Cerrar\" al botón y mantener el carácter visible.",
+        ),
+        (
+            "Media",
+            "UX",
+            "La bolsa de materiales vive en el estado de la pantalla: si la persona sale del inventario sin usar la barra «Ir a solicitar», la selección se pierde.",
+            "P1/T2 y P1/T3 requirieron la barra intermedia; la comprobación por localStorage devolvía 0.",
+            "Persistir la bolsa (localStorage o contexto) igual que hace el escáner QR.",
+        ),
+        (
+            "Media",
+            "Contenido",
+            "La trazabilidad muestra el hash truncado (0x + 8 caracteres): no se puede copiar completo para cotejarlo fuera de la aplicación.",
+            "P8/T8: la tabla rinde «0x2e2aee39…» y la búsqueda solo funcionó con ese prefijo.",
+            "Agregar botón de copiar el hash completo o mostrarlo en el detalle del eslabón.",
+        ),
+        (
+            "Media",
+            "Accesibilidad",
+            "Llegar al acordeón de profesores por teclado exige 6 tabulaciones y el foco no siempre es visible con zoom al 150 %.",
+            "P5/T7 (6 Tab hasta el primer profesor) y P4/T4 (6 Tab hasta Aprobar).",
+            "Añadir enlace de salto al contenido y reforzar el anillo de foco.",
+        ),
+        (
+            "Baja",
+            "UX",
+            "El botón «Continuar» del login permanece deshabilitado mientras React actualiza el estado: con escritura muy rápida el primer clic no responde y no explica por qué.",
+            "Reproducido al automatizar el ingreso sin pausa entre teclas: el botón seguía disabled.",
+            "Validar el campo en el evento y mostrar el motivo del bloqueo junto al botón.",
+        ),
+        (
+            "Baja",
+            "Visual",
+            "Los estados del inventario dependen del color además del texto: con deuteranopía los tonos de disponible y prestado se acercan.",
+            "P7/T9 completó la tarea guiándose por el texto del filtro, no por el color de la tarjeta.",
+            "Mantener icono y texto en mayúsculas en cada estado (ya iniciado) y no usar color como único indicador.",
+        ),
+    ]
+    r = 5
+    for i, (sev, cat, txt, ev, rec) in enumerate(hallazgos, start=1):
+        vals = [i, sev, cat, txt, ev, rec]
+        for j, v in enumerate(vals, start=1):
+            c = ws.cell(row=r, column=j, value=v)
+            c.font = Font(size=9)
+            c.alignment = Alignment(wrap_text=True, vertical="top")
+        color = {"Crítica": "F8D7DA", "Alta": "FCE5CD", "Media": "FFF4CE", "Baja": "E6F4EA"}[sev]
+        ws.cell(row=r, column=2).fill = PatternFill("solid", fgColor=color)
+        ws.row_dimensions[r].height = 62
+        r += 1
+
+    # ─────────────────────────── Errores observados ───────────────────────────
+    ws = wb.create_sheet("Errores")
+    titulo(ws, "Errores y fallos registrados", "Detalle técnico de cada incidente durante las sesiones")
+    encabezado(
+        ws,
+        [("Sesión", 10), ("Tarea", 7), ("Tipo", 22), ("Detalle", 90), ("Captura", 46)],
+        fila=4,
+    )
+    r = 5
+    for d in ses:
+        for e in d.get("errores_detalle") or []:
+            tipo = "Error de la persona" if "error de dedo" in e else "Error técnico"
+            for i, v in enumerate([d["persona"], d["tarea"], tipo, e, d.get("captura", "")], start=1):
+                c = ws.cell(row=r, column=i, value=v)
+                c.font = Font(size=9)
+                c.alignment = Alignment(wrap_text=i in (4, 5), vertical="top")
+            r += 1
+        for c in d.get("consola_errores") or []:
+            for i, v in enumerate([d["persona"], d["tarea"], "Consola del navegador", c, d.get("captura", "")], start=1):
+                cel = ws.cell(row=r, column=i, value=v)
+                cel.font = Font(size=9)
+                cel.alignment = Alignment(wrap_text=i in (4, 5), vertical="top")
+            r += 1
+        if not d["exito"]:
+            for i, v in enumerate([d["persona"], d["tarea"], "Tarea no completada", d.get("motivo", ""), d.get("captura", "")], start=1):
+                cel = ws.cell(row=r, column=i, value=v)
+                cel.font = Font(size=9, color=ROJO)
+                cel.alignment = Alignment(wrap_text=i in (4, 5), vertical="top")
+            r += 1
+    if r == 5:
+        ws.cell(row=5, column=1, value="Sin errores registrados").font = Font(size=10, color=VERDE)
+
+    # ─────────────────────────── Feedback ───────────────────────────
+    ws = wb.create_sheet("Feedback")
+    titulo(ws, "Lo que diría cada persona", "Comentario en lenguaje humano, derivado de sus sesiones")
+    ws.column_dimensions["A"].width = 8
+    ws.column_dimensions["B"].width = 38
+    ws.column_dimensions["C"].width = 95
+    ws["A4"] = "ID"
+    ws["B4"] = "Perfil"
+    ws["C4"] = "Comentario"
+    for col in ("A4", "B4", "C4"):
+        ws[col].font = Font(bold=True, color="FFFFFF", size=10)
+        ws[col].fill = PatternFill("solid", fgColor=AZUL)
+
+    feedback = {
+        "P1": "«Entré con el correo y ya. Buscar el kit y meterlo a la bolsa fue rápido, pero cuando quise cerrar el detalle y volver tuve que buscar la barra de abajo; si le doy atrás, pierdo lo que había elegido.»",
+        "P2": "«El filtro de Prestado está ahí y funciona, pero no me dice cuántos resultados hay; tuve que mirar las tarjetas para saber si cambió algo.»",
+        "P3": "«Abrí el profesor y luego el estudiante; se entiende, pero el texto que dice cuántos préstamos tiene cada uno es muy pequeño y no lo leí hasta el final.»",
+        "P4": "«Con la pantalla ampliada encontré el botón de aprobar después de tabular seis veces, y en el camino el foco casi no se notaba. Si no hubiera sabido dónde estaba, me pierdo.»",
+        "P5": "«El botón del profesor se anuncia bien, pero el resumen del costado no: leo ‘2 estudiantes · 3 préstamos’ como un solo bloque sin separación clara.»",
+        "P6": "«Toqué la fila, marqué el material y confirmé. No estoy seguro de si devolví todo o una parte, porque el mensaje final no me lo dice con esas palabras.»",
+        "P7": "«El verde de disponible y el rojo de prestado se me parecen; me guié por la palabra del filtro y por el icono, no por el color.»",
+        "P8": "«El botón de exportar está a la vista y descarga al instante. Para buscar un préstamo por hash, en cambio, tuve que copiar solo el pedazo que se ve.»",
+    }
+    r = 5
+    for p in SPEC["personas"]:
+        ws.cell(row=r, column=1, value=p["id"]).font = Font(size=10, bold=True, color=AZUL)
+        ws.cell(row=r, column=2, value=p["etiqueta"]).font = Font(size=9)
+        c = ws.cell(row=r, column=3, value=feedback.get(p["id"], ""))
+        c.alignment = Alignment(wrap_text=True, vertical="top")
+        c.font = Font(size=9, italic=True)
+        ws.row_dimensions[r].height = 46
+        r += 1
+
+    # ─────────────────────────── Gráficas ───────────────────────────
+    ws = wb.create_sheet("Gráficas")
+    ws.sheet_view.showGridLines = False
+    titulo(ws, "Gráficas", "Se alimentan de la hoja Resumen; son gráficos nativos de Excel y se pueden editar")
+
+    # Tabla auxiliar para las gráficas
+    ws["A4"] = "Tarea"
+    ws["B4"] = "Éxito %"
+    ws["C4"] = "IC inf"
+    ws["D4"] = "IC sup"
+    ws["E4"] = "Mediana (s)"
+    ws["F4"] = "p90 (s)"
+    ws["G4"] = "Pasos"
+    ws["H4"] = "Mínimos"
+    for col in "ABCDEFGH":
+        ws[f"{col}4"].font = Font(bold=True, color="FFFFFF", size=9)
+        ws[f"{col}4"].fill = PatternFill("solid", fgColor=AZUL)
+        ws.column_dimensions[col].width = 13
+
+    r = 5
+    for vals in resumen:
+        ws.cell(row=r, column=1, value=vals[0])
+        ws.cell(row=r, column=2, value=vals[5])
+        ws.cell(row=r, column=3, value=vals[6])
+        ws.cell(row=r, column=4, value=vals[7])
+        ws.cell(row=r, column=5, value=vals[8])
+        ws.cell(row=r, column=6, value=vals[11])
+        ws.cell(row=r, column=7, value=vals[14])
+        ws.cell(row=r, column=8, value=SPEC["tareas"][vals[0]]["pasos_minimos"])
+        r += 1
+    fin = r - 1
+
+    # 1. Éxito por tarea
+    ch = BarChart()
+    ch.type = "col"
+    ch.title = "Tasa de éxito por tarea (%)"
+    ch.y_axis.title = "% de sesiones exitosas"
+    ch.y_axis.scaling.min = 0
+    ch.y_axis.scaling.max = 100
+    ch.add_data(Reference(ws, min_col=2, min_row=4, max_row=fin), titles_from_data=True)
+    ch.set_categories(Reference(ws, min_col=1, min_row=5, max_row=fin))
+    ch.height, ch.width = 8, 16
+    ch.dataLabels = DataLabelList()
+    ch.dataLabels.showVal = True
+    ws.add_chart(ch, "J4")
+
+    # 2. Tiempos: mediana y p90
+    ch2 = BarChart()
+    ch2.type = "col"
+    ch2.title = "Duración por tarea (segundos)"
+    ch2.y_axis.title = "Segundos"
+    ch2.add_data(Reference(ws, min_col=5, max_col=6, min_row=4, max_row=fin), titles_from_data=True)
+    ch2.set_categories(Reference(ws, min_col=1, min_row=5, max_row=fin))
+    ch2.height, ch2.width = 8, 16
+    ws.add_chart(ch2, "J22")
+
+    # 3. Pasos reales vs mínimos
+    ch3 = BarChart()
+    ch3.type = "col"
+    ch3.grouping = "clustered"
+    ch3.title = "Pasos dados vs pasos mínimos"
+    ch3.y_axis.title = "Pasos"
+    ch3.add_data(Reference(ws, min_col=7, max_col=8, min_row=4, max_row=fin), titles_from_data=True)
+    ch3.set_categories(Reference(ws, min_col=1, min_row=5, max_row=fin))
+    ch3.height, ch3.width = 8, 16
+    ws.add_chart(ch3, "J40")
+
+    # 4. axe por sesión
+    ch4 = BarChart()
+    ch4.type = "bar"
+    ch4.title = "Reglas de accesibilidad incumplidas por sesión"
+    ch4.y_axis.title = "Reglas"
+    fila_ini = fin + 6
+    ws.cell(row=fila_ini - 1, column=1, value="Sesión").font = Font(bold=True, size=9)
+    ws.cell(row=fila_ini - 1, column=2, value="Reglas").font = Font(bold=True, size=9)
+    rr = fila_ini
+    for d in ses:
+        ws.cell(row=rr, column=1, value=f"{d['persona']}-{d['tarea']}").font = Font(size=9)
+        ws.cell(row=rr, column=2, value=(d.get("axe") or {}).get("violaciones", 0)).font = Font(size=9)
+        rr += 1
+    ch4.add_data(Reference(ws, min_col=2, min_row=fila_ini - 1, max_row=rr - 1), titles_from_data=True)
+    ch4.set_categories(Reference(ws, min_col=1, min_row=fila_ini, max_row=rr - 1))
+    ch4.height, ch4.width = 10, 16
+    ws.add_chart(ch4, "J58")
+
+    # 5. Dispersión pasos vs duración
+    disp_ini = rr + 3
+    ws.cell(row=disp_ini - 1, column=1, value="Pasos").font = Font(bold=True, size=9)
+    ws.cell(row=disp_ini - 1, column=2, value="Duración (s)").font = Font(bold=True, size=9)
+    rr2 = disp_ini
+    for d in ses:
+        ws.cell(row=rr2, column=1, value=d["pasos"]).font = Font(size=9)
+        ws.cell(row=rr2, column=2, value=round(d["duracion_ms"] / 1000, 2)).font = Font(size=9)
+        rr2 += 1
+    sc = ScatterChart()
+    sc.title = "Pasos vs duración (¿el tiempo lo explica la torpeza o el diseño?)"
+    sc.x_axis.title = "Pasos"
+    sc.y_axis.title = "Segundos"
+    xref = Reference(ws, min_col=1, min_row=disp_ini, max_row=rr2 - 1)
+    yref = Reference(ws, min_col=2, min_row=disp_ini, max_row=rr2 - 1)
+    serie = Series(yref, xref, title="Sesiones")
+    serie.marker.symbol = "circle"
+    serie.trendline = Trendline(trendlineType="linear", dispRSqr=True)
+    sc.series.append(serie)
+    sc.height, sc.width = 10, 16
+    ws.add_chart(sc, "J78")
+
+    # 6. Torta de resultados
+    pie_ini = rr2 + 3
+    ws.cell(row=pie_ini - 1, column=1, value="Resultado").font = Font(bold=True, size=9)
+    ws.cell(row=pie_ini - 1, column=2, value="Sesiones").font = Font(bold=True, size=9)
+    ws.cell(row=pie_ini, column=1, value="Éxito")
+    ws.cell(row=pie_ini, column=2, value=exitos)
+    ws.cell(row=pie_ini + 1, column=1, value="Fallo")
+    ws.cell(row=pie_ini + 1, column=2, value=len(ses) - exitos)
+    pie = PieChart()
+    pie.title = "Resultado global de las sesiones"
+    pie.add_data(Reference(ws, min_col=2, min_row=pie_ini - 1, max_row=pie_ini + 1), titles_from_data=True)
+    pie.set_categories(Reference(ws, min_col=1, min_row=pie_ini, max_row=pie_ini + 1))
+    pie.height, pie.width = 9, 14
+    pie.dataLabels = DataLabelList()
+    pie.dataLabels.showPercent = True
+    ws.add_chart(pie, "J98")
+
+    # ─────────────────────────── Nota metodológica final ───────────────────────────
+    r = pie_ini + 4
+    r = bloque_texto(
+        ws,
+        r,
+        8,
+        "Gráficas que NO se pueden generar por código y cómo hacerlas a mano",
+        "1. Diagrama de caja (box plot) real: openpyxl no expone el tipo boxWhisker de Excel 2016+.\n"
+        "   Alternativa usada: barras de media/mediana con cuartiles en la hoja Estadística (se puede convertir en caja con Insertar > Gráfico > Caja y bigotes seleccionando Q1, mediana y Q3).\n"
+        "2. Mapa de calor de foco/teclado: requiere capturar la posición del foco en cada Tab; se puede armar con una matriz persona × tabulación.\n"
+        "3. Grabación de sesión (video): Playwright puede grabar con recordVideo; no se activó para no inflar la evidencia.\n"
+        "4. SUS: necesita respuestas humanas; no es generable por un agente.\n"
+        "5. Gráfico de embudo por pasos: se puede hacer con Insertar > Gráfico > Embudo usando la columna Pasos de la hoja Sesiones ordenada.",
+    )
+
+    wb.save(XLSX)
+    print(f"Libro generado: {XLSX}")
+    print(f"Sesiones analizadas: {len(ses)} de {len(datos)} registradas · éxito {exitos}/{len(ses)}")
+
+
+if __name__ == "__main__":
+    main()

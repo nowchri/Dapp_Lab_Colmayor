@@ -12,5 +12,9 @@
     "build": "npm run build --workspace=frontend",
     "test": "npm run test --workspaces --if-present",
     "deploy:contract": "npm run deploy --workspace=blockchain"
+  },
+  "devDependencies": {
+    "axe-core": "^4.14.1",
+    "playwright-core": "^1.65.2"
   }
 }

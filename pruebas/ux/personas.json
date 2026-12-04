@@ -1,0 +1,128 @@
+{
+  "meta": {
+    "proyecto": "DApp Laboratorio IUCMC — evaluación de usabilidad y accesibilidad con perfiles simulados",
+    "proposito": "Simular personas que usan la aplicación (distinta edad, dispositivo y capacidad) y medir si completan su tarea, cuánto tardan, cuántos pasos dan y qué barreras encuentran.",
+    "instrumento": "Playwright (playwright-core) + axe-core, orquestado por Hermes Agent (Nous Research) con el modelo DeepSeek",
+    "fecha": "2026-12-04",
+    "commit": "912a172",
+    "nota_limitacion": "Las sesiones las ejecuta un agente automatizado con perfiles que reproducen condiciones de uso. No sustituyen una prueba con usuarios humanos y los tiempos no incluyen el tiempo de decisión humano."
+  },
+  "tareas": {
+    "T1": { "nombre": "Iniciar sesión con correo institucional", "pasos_minimos": 5, "escribe": false, "entorno": "ambos" },
+    "T2": { "nombre": "Buscar un activo y agregarlo a la bolsa", "pasos_minimos": 6, "escribe": false, "entorno": "local" },
+    "T3": { "nombre": "Enviar la solicitud de préstamo", "pasos_minimos": 7, "escribe": true, "entorno": "local" },
+    "T4": { "nombre": "Aprobar un préstamo pendiente", "pasos_minimos": 4, "escribe": true, "entorno": "local" },
+    "T5": { "nombre": "Registrar una devolución parcial", "pasos_minimos": 6, "escribe": true, "entorno": "local" },
+    "T6": { "nombre": "Registrar un préstamo a docente", "pasos_minimos": 8, "escribe": true, "entorno": "local" },
+    "T7": { "nombre": "Recorrer Préstamos por profesor (acordeón)", "pasos_minimos": 4, "escribe": false, "entorno": "produccion" },
+    "T8": { "nombre": "Buscar un eslabón por hash en Trazabilidad", "pasos_minimos": 4, "escribe": false, "entorno": "produccion" },
+    "T9": { "nombre": "Filtrar el inventario por estado", "pasos_minimos": 3, "escribe": false, "entorno": "produccion" },
+    "T10": { "nombre": "Exportar el reporte de activos en CSV", "pasos_minimos": 3, "escribe": false, "entorno": "produccion" }
+  },
+  "personas": [
+    {
+      "id": "P1",
+      "etiqueta": "Estudiante 19 años · móvil · va con prisa",
+      "edad": 19,
+      "rol": "estudiante",
+      "capacidad": "ninguna",
+      "dispositivo": "móvil Android",
+      "entorno": "local",
+      "emulacion": { "viewport": { "width": 390, "height": 844 }, "deviceScaleFactor": 3, "isMobile": true, "hasTouch": true, "zoom": 1, "typeDelay": 35, "pausaMs": 900, "errorRate": 0.05 },
+      "cuenta": "estudiante",
+      "tareas": ["T1", "T2", "T3"],
+      "perfil_cualitativo": "Escribe rápido con dos pulgares, no lee los mensajes de ayuda, espera que todo esté a un toque."
+    },
+    {
+      "id": "P2",
+      "etiqueta": "Estudiante 24 años · escritorio · se distrae",
+      "edad": 24,
+      "rol": "estudiante",
+      "capacidad": "ninguna",
+      "dispositivo": "portátil 1366×768",
+      "entorno": "produccion",
+      "emulacion": { "viewport": { "width": 1366, "height": 768 }, "deviceScaleFactor": 1, "isMobile": false, "hasTouch": false, "zoom": 1, "typeDelay": 55, "pausaMs": 3500, "errorRate": 0.12 },
+      "cuenta": "estudiante",
+      "tareas": ["T9"],
+      "perfil_cualitativo": "Abre varias pestañas, vuelve atrás, escribe con errores de dedo y busca a tientas en los campos."
+    },
+    {
+      "id": "P3",
+      "etiqueta": "Docente 52 años · poca familiaridad tecnológica",
+      "edad": 52,
+      "rol": "monitor",
+      "capacidad": "ninguna",
+      "dispositivo": "portátil 1280×800",
+      "entorno": "produccion",
+      "emulacion": { "viewport": { "width": 1280, "height": 800 }, "deviceScaleFactor": 1, "isMobile": false, "hasTouch": false, "zoom": 1, "typeDelay": 110, "pausaMs": 5000, "errorRate": 0.08 },
+      "cuenta": "monitor",
+      "tareas": ["T7"],
+      "perfil_cualitativo": "Lee cada texto antes de actuar, escribe lento, desconfía de los botones que no dicen exactamente lo que espera."
+    },
+    {
+      "id": "P4",
+      "etiqueta": "Docente 61 años · baja visión · solo teclado",
+      "edad": 61,
+      "rol": "monitor",
+      "capacidad": "baja visión (zoom 150 %) + navegación por teclado",
+      "dispositivo": "escritorio 1920×1080",
+      "entorno": "local",
+      "emulacion": { "viewport": { "width": 1280, "height": 720 }, "deviceScaleFactor": 1, "isMobile": false, "hasTouch": false, "zoom": 1.5, "typeDelay": 150, "pausaMs": 4000, "errorRate": 0.05, "keyboardOnly": true },
+      "cuenta": "monitor",
+      "tareas": ["T4"],
+      "perfil_cualitativo": "Amplía la pantalla al 150 %, no usa el ratón, tabula hasta encontrar el foco y se pierde si el foco no se ve."
+    },
+    {
+      "id": "P5",
+      "etiqueta": "Estudiante 21 años · lector de pantalla",
+      "edad": 21,
+      "rol": "estudiante",
+      "capacidad": "lector de pantalla (navegación por foco y etiquetas)",
+      "dispositivo": "portátil 1440×900",
+      "entorno": "produccion",
+      "emulacion": { "viewport": { "width": 1440, "height": 900 }, "deviceScaleFactor": 1, "isMobile": false, "hasTouch": false, "zoom": 1, "typeDelay": 80, "pausaMs": 2500, "errorRate": 0.03, "keyboardOnly": true },
+      "cuenta": "monitor",
+      "tareas": ["T7"],
+      "perfil_cualitativo": "Depende del orden de tabulación y de que cada control tenga nombre accesible; un botón sin etiqueta lo deja atascado."
+    },
+    {
+      "id": "P6",
+      "etiqueta": "Monitor 30 años · con prisa · muchos estudiantes en fila",
+      "edad": 30,
+      "rol": "monitor",
+      "capacidad": "ninguna",
+      "dispositivo": "portátil 1440×900",
+      "entorno": "local",
+      "emulacion": { "viewport": { "width": 1440, "height": 900 }, "deviceScaleFactor": 1, "isMobile": false, "hasTouch": false, "zoom": 1, "typeDelay": 30, "pausaMs": 600, "errorRate": 0.15 },
+      "cuenta": "monitor",
+      "tareas": ["T5"],
+      "perfil_cualitativo": "Hace clic antes de leer, se equivoca de fila y de casilla, no revisa los mensajes de confirmación."
+    },
+    {
+      "id": "P7",
+      "etiqueta": "Estudiante 22 años · daltonismo deuteranopía",
+      "edad": 22,
+      "rol": "estudiante",
+      "capacidad": "deuteranopía (dificultad para distinguir rojo y verde)",
+      "dispositivo": "portátil 1366×768",
+      "entorno": "produccion",
+      "emulacion": { "viewport": { "width": 1366, "height": 768 }, "deviceScaleFactor": 1, "isMobile": false, "hasTouch": false, "zoom": 1, "typeDelay": 60, "pausaMs": 2000, "errorRate": 0.06, "colorBlind": "deuteranopia" },
+      "cuenta": "estudiante",
+      "tareas": ["T9"],
+      "perfil_cualitativo": "No distingue disponible de prestado por el color; necesita texto o icono además del color."
+    },
+    {
+      "id": "P8",
+      "etiqueta": "Administrador 45 años · cierre de jornada",
+      "edad": 45,
+      "rol": "admin",
+      "capacidad": "ninguna",
+      "dispositivo": "escritorio 1920×1080",
+      "entorno": "produccion",
+      "emulacion": { "viewport": { "width": 1600, "height": 900 }, "deviceScaleFactor": 1, "isMobile": false, "hasTouch": false, "zoom": 1, "typeDelay": 70, "pausaMs": 1800, "errorRate": 0.04 },
+      "cuenta": "admin",
+      "tareas": ["T10", "T8"],
+      "perfil_cualitativo": "Busca el botón de exportar sin leer el resto de la pantalla; si no lo encuentra en 10 s, navega al menú."
+    }
+  ]
+}
