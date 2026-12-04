@@ -89,46 +89,13 @@ export async function GET() {
 
     const pool = getPool();
 
-    // Auto-mark overdue loans as mora and send alerts (only once per new mora)
-    const moraResult = await pool.query(
+    // Auto-marcar en mora los préstamos vencidos + 8 días de gracia.
+    // SOLO cambia el estado: los correos los manda el cron (una vez por préstamo).
+    // Antes esta ruta enviaba la alerta a decanatura con solo abrir la página.
+    await pool.query(
       `UPDATE prestamos SET estado_general = 'mora'
-       WHERE estado_general = 'activo' AND fecha_limite + INTERVAL '8 days' < NOW()
-       RETURNING id_prestamo, id_estudiante, fecha_limite, materia, profesor_encargado, curso_grupo`
+       WHERE estado_general = 'activo' AND fecha_limite + INTERVAL '8 days' < NOW()`
     );
-
-    if (moraResult.rows.length > 0) {
-      const { sendAlertaMora } = await import("@/lib/email");
-      for (const mp of moraResult.rows) {
-        const student = await pool.query(
-          "SELECT nombre_completo, cedula, correo_institucional, telefono, programa_academico FROM perfiles WHERE id_perfil = $1",
-          [mp.id_estudiante]
-        );
-        if (student.rows.length === 0) continue;
-        const s = student.rows[0];
-        const items = await pool.query(
-          `SELECT a.nombre_activo, dp.cantidad_entregada, a.tipo
-           FROM detalles_prestamo dp JOIN activos a ON dp.id_activo = a.id_activo
-           WHERE dp.id_prestamo = $1 AND dp.esta_devuelto = false`,
-          [mp.id_prestamo]
-        );
-        const dias = Math.ceil((Date.now() - new Date(mp.fecha_limite).getTime()) / 86400000);
-        sendAlertaMora({
-          estudiante_nombre: s.nombre_completo,
-          estudiante_cedula: s.cedula,
-          estudiante_correo: s.correo_institucional,
-          estudiante_telefono: s.telefono,
-          estudiante_programa: s.programa_academico,
-          monitor_nombre: "Sistema",
-          materia: mp.materia,
-          profesor_encargado: mp.profesor_encargado,
-          curso_grupo: mp.curso_grupo,
-          fecha_inicio: new Date().toISOString(),
-          fecha_limite: mp.fecha_limite,
-          dias_mora: Math.max(dias, 0),
-          items: items.rows.map((i: any) => ({ activo_nombre: i.nombre_activo, cantidad: i.cantidad_entregada, activo_tipo: i.tipo })),
-        }).catch(err => console.error("[Email] Error enviando mora:", err));
-      }
-    }
 
     let result;
     if (rol === "estudiante") {

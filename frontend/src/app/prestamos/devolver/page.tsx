@@ -33,7 +33,7 @@ export default function DevolverPage() {
   useEffect(() => {
     fetch("/api/prestamos")
       .then(r => r.json())
-      .then(d => setPrestamos(d.filter((p: Prestamo) => p.estado_general === "activo")))
+      .then(d => setPrestamos(d.filter((p: Prestamo) => ["activo", "mora"].includes(p.estado_general))))
       .catch(() => {});
   }, []);
 
@@ -112,7 +112,7 @@ export default function DevolverPage() {
         setProceso(p => ({ ...p, step: STEPS.length, hash: d.hash || null }));
         toast.success("Devolución registrada en la blockchain");
         setSeleccionado(null); setDetalles([]);
-        fetch("/api/prestamos").then(r => r.json()).then(d => setPrestamos(d.filter((p: Prestamo) => p.estado_general === "activo")));
+        fetch("/api/prestamos").then(r => r.json()).then(d => setPrestamos(d.filter((p: Prestamo) => ["activo", "mora"].includes(p.estado_general))));
       } else {
         const e = await res.json().catch(() => ({}));
         setProceso(p => ({ ...p, step: -1, error: e.error || "Error al registrar la devolución" }));

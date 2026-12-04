@@ -18,8 +18,11 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const RAIZ = join(__dirname, "..", "..");
 
 const env = readFileSync(join(RAIZ, "frontend", ".env"), "utf8");
-const URL_DB = env.split(/\r?\n/).filter((l) => l.startsWith("DATABASE_URL=")).pop()
-  .slice("DATABASE_URL=".length).trim().replace(/^['"]|['"]$/g, "");
+// Permite apuntar a otra base sin editar el .env (p. ej. aplicar en Neon).
+const URL_DB = (process.env.DATABASE_URL || "")
+  .replace(/[?&]channel_binding=[^&]*/g, "") ||
+  env.split(/\r?\n/).filter((l) => l.startsWith("DATABASE_URL=")).pop()
+    .slice("DATABASE_URL=".length).trim().replace(/^['"]|['"]$/g, "");
 const host = (URL_DB.match(/@([^/:]+)/) || [])[1] || "";
 
 // Misma normalización que frontend/src/lib/texto.ts
