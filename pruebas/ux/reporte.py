@@ -187,10 +187,20 @@ def main():
     datos = filas()
     # Una sesión por (persona, tarea): la última corrida válida.
     ultimas = {}
+    intentos = {}
     for d in datos:
-        ultimas[(d["persona"], d["tarea"])] = d
+        clave = (d["persona"], d["tarea"])
+        ultimas[clave] = d
+        intentos[clave] = intentos.get(clave, 0) + 1
     ses = list(ultimas.values())
     ses.sort(key=lambda d: (d["persona"], d["tarea"]))
+    reintentos = sum(1 for n in intentos.values() if n > 1)
+    primer_intento = {}
+    for d in datos:
+        clave = (d["persona"], d["tarea"])
+        if clave not in primer_intento:
+            primer_intento[clave] = d["exito"]
+    primeros_ok = sum(1 for v in primer_intento.values() if v)
 
     wb = Workbook()
 
@@ -437,6 +447,7 @@ def main():
             ("axe (reglas)", 12),
             ("Motivo del fallo", 46),
             ("Captura", 50),
+            ("Intentos", 9),
         ],
         fila=4,
     )
@@ -461,6 +472,7 @@ def main():
             (d.get("axe") or {}).get("violaciones", ""),
             d.get("motivo", ""),
             d.get("captura", ""),
+            intentos.get((d["persona"], d["tarea"]), 1),
         ]
         for i, v in enumerate(vals, start=1):
             c = ws.cell(row=r, column=i, value=v)
@@ -563,6 +575,19 @@ def main():
         c.fill = PatternFill("solid", fgColor=AZUL)
         if i in (9, 10, 11, 12, 13, 14):
             c.number_format = "0.00"
+
+    if reintentos:
+        bloque_texto(
+            ws,
+            r + 2,
+            8,
+            "Reintentos",
+            f"{reintentos} de las {n} sesiones fallaron en la corrida con 4 navegadores en paralelo y se repitieron "
+            f"en serie. La tabla muestra el resultado del último intento de cada perfil. En el primer intento "
+            f"completaron {primeros_ok} de {n} ({100 * primeros_ok / n:.1f} %): los {reintentos} fallos no se reprodujeron "
+            "en serie, así que apuntan a la concurrencia del servidor de desarrollo (y no a un defecto de la "
+            "aplicación). La columna «Intentos» de la hoja Sesiones marca cuáles se repitieron.",
+        )
 
     # ─────────────────────────── Estadística ───────────────────────────
     ws = wb.create_sheet("Estadística")

@@ -390,6 +390,10 @@ const ROL_POR_TAREA = {
 };
 
 function construirEscalado(porTarea) {
+  // --prod N: las N primeras repeticiones de las tareas que el diseño marca como
+  // «produccion» o «ambos» se ejecutan contra Vercel; el resto en local. Las tareas
+  // que escriben (T2–T6) nunca salen a producción.
+  const PROD = Math.min(porTarea, Number(args.prod ?? 0));
   const lista = [];
   let k = 0;
   for (const tarea of Object.keys(ROL_POR_TAREA)) {
@@ -424,6 +428,8 @@ function construirEscalado(porTarea) {
       }
 
       const etiqueta = `${edad} años · ${disp.nombre}${cap.nombre !== "ninguna" ? " · " + cap.nombre : ""}`;
+      const prefiereProd = (SPEC.tareas[tarea]?.entorno || "local") !== "local";
+      const entorno = PROD > 0 && prefiereProd && i < PROD ? "produccion" : "local";
       lista.push({
         persona: {
           id: "E" + String(k).padStart(2, "0"),
@@ -432,7 +438,7 @@ function construirEscalado(porTarea) {
           rol: ROL_POR_TAREA[tarea],
           capacidad: cap.nombre,
           dispositivo: disp.nombre,
-          entorno: "local",
+          entorno,
           emulacion,
           cuenta: ROL_POR_TAREA[tarea],
           tareas: [tarea],
@@ -447,7 +453,20 @@ function construirEscalado(porTarea) {
 }
 
 function construirLista() {
-  if (ESCALA > 0) return construirEscalado(ESCALA);
+  if (ESCALA > 0) {
+    const lista = construirEscalado(ESCALA);
+    // --solo E13,E28: repetir únicamente esos perfiles (reintento de fallos).
+    if (args.solo) {
+      const ids = String(args.solo).split(",").map((s) => s.trim()).filter(Boolean);
+      const filtrada = lista.filter((x) => ids.includes(x.persona.id));
+      if (!filtrada.length) {
+        console.error(`Ninguno de los perfiles indicados existe en la escala ${ESCALA}.`);
+        process.exit(2);
+      }
+      return filtrada;
+    }
+    return lista;
+  }
   const seleccion = args.todas
     ? SPEC.personas
     : SPEC.personas.filter((p) => p.id === (args.persona || "P1"));
@@ -877,6 +896,22 @@ async function correrTarea(browser, persona, tareaId, corrida) {
   }
 }
 
+/** Escribe la definición de perfiles, mezclando con lo ya guardado. */
+function guardarPersonas(lista) {
+  const usadas = join(DIR_DATOS, "personas-usadas.json");
+  const previas = existsSync(usadas) ? JSON.parse(readFileSync(usadas, "utf8")) : [];
+  const porId = new Map(previas.map((p) => [p.id, p]));
+  for (const id of new Set(lista.map((x) => x.persona.id))) {
+    const p = lista.find((x) => x.persona.id === id).persona;
+    porId.set(id, {
+      ...p,
+      tareas: [...new Set(lista.filter((x) => x.persona.id === id).map((y) => y.tarea))],
+    });
+  }
+  const orden = [...porId.keys()].sort();
+  writeFileSync(usadas, JSON.stringify(orden.map((id) => porId.get(id)), null, 1), "utf8");
+}
+
 async function main() {
   const lista = construirLista();
   if (!lista.length) {
@@ -893,19 +928,13 @@ async function main() {
   );
 
   // Se guarda la definición usada: el informe la lee para la hoja de perfiles.
-  const usadas = join(DIR_DATOS, "personas-usadas.json");
-  writeFileSync(
-    usadas,
-    JSON.stringify(
-      [...personas].map((id) => {
-        const p = lista.find((x) => x.persona.id === id).persona;
-        return { ...p, tareas: [...new Set(lista.filter((x) => x.persona.id === id).map((y) => y.tarea))] };
-      }),
-      null,
-      1
-    ),
-    "utf8"
-  );
+  // Se mezcla con lo ya guardado para que un reintento con --solo no borre el resto.
+  guardarPersonas(lista);
+
+  if (args.plan) {
+    console.log(`Plan escrito en ${join(DIR_DATOS, "personas-usadas.json")} (sin ejecutar sesiones).`);
+    return;
+  }
 
   const browser = await chromium.launch({ channel: "msedge", headless: !HEADED });
   const cola = [...lista];
