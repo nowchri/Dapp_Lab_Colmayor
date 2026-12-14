@@ -151,6 +151,18 @@ CREATE INDEX IF NOT EXISTS idx_detalles_activo        ON detalles_prestamo(id_ac
 CREATE INDEX IF NOT EXISTS idx_prestamos_estudiante   ON prestamos(id_estudiante);
 CREATE INDEX IF NOT EXISTS idx_prestamos_estado       ON prestamos(estado_general);
 CREATE INDEX IF NOT EXISTS idx_prestamos_fecha_limite ON prestamos(fecha_limite);
+
+-- Anclas HMAC de la cadena (sello con CADENA_ANCLA_SECRET): detecta que alguien
+-- recalcule los hashes de la cadena con acceso a la base.
+CREATE TABLE IF NOT EXISTS cadena_anclas (
+  id_ancla        bigserial PRIMARY KEY,
+  id_registro     int8 NOT NULL,
+  hash_cabeza     text NOT NULL,
+  total_eslabones int  NOT NULL,
+  hmac            text NOT NULL,
+  creado          timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE INDEX IF NOT EXISTS idx_registro_prestamo      ON registro_blockchain(id_prestamo);
 CREATE INDEX IF NOT EXISTS idx_registro_activo        ON registro_blockchain(id_activo);
 CREATE INDEX IF NOT EXISTS idx_sesiones_expires       ON sesiones(expires);

@@ -50,9 +50,9 @@ export default function LoginPage() {
         return;
       }
 
-      // Primer ingreso de admin/monitor → crear contraseña
+      // Cuenta sin contraseña → crear contraseña (no se abre sesión aquí)
       if (data.primer_ingreso) {
-        router.replace("/primer-ingreso");
+        router.replace(`/primer-ingreso?correo=${encodeURIComponent(data.correo || correo.trim().toLowerCase())}`);
         return;
       }
 
@@ -108,11 +108,11 @@ export default function LoginPage() {
                   </button>
                 </div>
                 <PasswordInput value={password} onChange={setPassword} disabled={loading} autoFocus />
-                <p className="text-[11px] text-amber-600 mt-1.5">🔒 Esta cuenta (admin/monitor) requiere contraseña.</p>
+                <p className="text-[11px] text-amber-600 mt-1.5">🔒 Esta cuenta requiere contraseña.</p>
               </div>
             ) : (
               <p className="text-xs text-iu-gray">
-                
+
               </p>
             )}
 

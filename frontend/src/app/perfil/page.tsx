@@ -226,9 +226,8 @@ export default function PerfilPage() {
           )}
         </div>
 
-        {/* CAMBIAR CONTRASEÑA (solo admin/monitor) */}
-        {(perfil.rol === "admin" || perfil.rol === "monitor") && (
-          <div className="bg-white/80 backdrop-blur border border-white rounded-[14px] p-6 shadow-[0_4px_16px_rgba(0,0,0,0.04)]">
+        {/* CAMBIAR CONTRASEÑA (todos los roles) */}
+        <div className="bg-white/80 backdrop-blur border border-white rounded-[14px] p-6 shadow-[0_4px_16px_rgba(0,0,0,0.04)]">
             <h2 className="font-bold text-[#09488D] mb-1">🔑 Cambiar contraseña</h2>
             <p className="text-xs text-gray-500 mb-4">
               Tu cuenta de {perfil.rol} requiere contraseña para entrar. Podés cambiarla cuando quieras.
@@ -260,7 +259,6 @@ export default function PerfilPage() {
               )}
             </form>
           </div>
-        )}
       </div>
     </div>
   );

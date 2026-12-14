@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import PasswordInput from "@/components/PasswordInput";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -12,6 +13,8 @@ export default function RegisterPage() {
     telefono: "",
     email: "",
   });
+  const [password, setPassword] = useState("");
+  const [password2, setPassword2] = useState("");
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState("");
   const [okMsg, setOkMsg] = useState(false);
@@ -31,6 +34,8 @@ export default function RegisterPage() {
     if (!form.nombre.trim()) { setMsg("Ingresa tu nombre completo"); return; }
     if (!form.cedula.trim()) { setMsg("Ingresa tu cedula"); return; }
     if (!form.telefono.trim()) { setMsg("Ingresa tu telefono"); return; }
+    if (password.length < 6) { setMsg("La contraseña debe tener al menos 6 caracteres"); return; }
+    if (password !== password2) { setMsg("Las contraseñas no coinciden"); return; }
 
     setLoading(true);
     try {
@@ -43,6 +48,8 @@ export default function RegisterPage() {
           nombre_completo: form.nombre.trim(),
           cedula: form.cedula.trim(),
           telefono: form.telefono.trim(),
+          password,
+          password2,
         }),
       });
       const data = await res.json();
@@ -91,6 +98,14 @@ export default function RegisterPage() {
             <label className="block text-sm font-medium text-iu-dark mb-1">Correo institucional *</label>
             <input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })}
               placeholder="nombre@unimayor.edu.co" className="w-full px-3 py-2 border border-gray-200 rounded-xl focus:ring-2 focus:ring-iu-primary" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-iu-dark mb-1">Contraseña *</label>
+            <PasswordInput value={password} onChange={setPassword} placeholder="Mínimo 6 caracteres" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-iu-dark mb-1">Confirmar contraseña *</label>
+            <PasswordInput value={password2} onChange={setPassword2} placeholder="Escribila otra vez" />
           </div>
 
           <button type="submit" disabled={loading} className="btn-primary w-full mt-4">

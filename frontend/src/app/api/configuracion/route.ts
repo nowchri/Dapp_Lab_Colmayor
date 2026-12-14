@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
+import { getSessionUser } from "@/lib/auth";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const usuario = await getSessionUser();
+  if (!usuario) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
+
   const pool = getPool();
   // Ensure table exists
   await pool.query("CREATE TABLE IF NOT EXISTS configuracion (clave TEXT PRIMARY KEY, valor TEXT)");
@@ -16,6 +20,12 @@ export async function GET() {
 }
 
 export async function PUT(request: NextRequest) {
+  // Editar la configuración (horario del monitor, bloqueo por mora): monitor o admin.
+  const usuario = await getSessionUser();
+  if (!usuario || (usuario.rol !== "monitor" && usuario.rol !== "admin")) {
+    return NextResponse.json({ error: "No autorizado" }, { status: 403 });
+  }
+
   try {
     const body = await request.json();
     const pool = getPool();

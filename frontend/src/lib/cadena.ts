@@ -10,12 +10,34 @@
  * intactos como respaldo (ver docs/ANCLAJE_AMOY.md para anclar la cadena).
  */
 
+import crypto from "node:crypto";
 import { ethers } from "ethers";
 import type { PoolClient } from "pg";
 import { getPool } from "@/lib/db";
 
 /** Clave fija del bloqueo consultivo que serializa los añadidos a la cadena. */
 const CHAIN_LOCK_KEY = 8020_2026;
+
+/**
+ * Anclaje de la cadena con un secreto del servidor (CADENA_ANCLA_SECRET).
+ *
+ * El sello es un HMAC-SHA256 de la cabeza (id_registro | hash_cabeza | total).
+ * Sin el secreto (vive en las variables de entorno, no en la base) un atacante
+ * con acceso a la base puede recalcular los hashes de la cadena, pero no este
+ * sello: la verificación detecta la manipulación.
+ *
+ * Límite conocido: si el atacante borra los últimos eslabones JUNTO con sus
+ * sellos, o restaura una copia vieja completa, la cadena restante sigue siendo
+ * válida. Eso solo lo cubriría un anclaje externo (Amoy, sello publicado fuera).
+ */
+function firmarAncla(idRegistro: string | number, hashCabeza: string, total: number): string | null {
+  const secreto = process.env.CADENA_ANCLA_SECRET || "";
+  if (!secreto) return null;
+  return crypto
+    .createHmac("sha256", secreto)
+    .update(`ancla|${idRegistro}|${hashCabeza}|${total}`)
+    .digest("hex");
+}
 
 export interface EslabonData {
   assetHash: string;
@@ -97,6 +119,7 @@ export async function registrarEnCadena(
 
     const monitorHash = computeMonitorHash(idMonitor);
     const hashes: string[] = [];
+    let ultimoId: string | number | null = null;
 
     for (const item of items) {
       const reg: Registro = {
@@ -115,16 +138,20 @@ export async function registrarEnCadena(
       const fecha = new Date();
       const hash = hashRegistro(reg, prevHash, fecha);
 
-      await client.query(
+      const ins = await client.query(
         `INSERT INTO registro_blockchain
            (tipo, id_prestamo, id_estudiante, id_monitor, id_activo, loan_hash, asset_hash, student_hash, monitor_hash, estado, ubicacion, prev_hash, hash_registro, fecha, hash_version)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 2)`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 2)
+         RETURNING id_registro`,
         [tipo, id_prestamo, idEstudiante, idMonitor, item.id_activo, loanHash, item.assetHash, studentHash, monitorHash, item.estado, item.ubicacion, prevHash, hash, fecha]
       );
 
       hashes.push(hash);
       prevHash = hash; // el siguiente eslabón apunta a este
+      ultimoId = ins.rows[0].id_registro;
     }
+
+    await anclarCabeza(client, ultimoId, prevHash as string);
 
     if (propio) await client.query("COMMIT");
     return hashes;
@@ -133,6 +160,34 @@ export async function registrarEnCadena(
     throw err;
   } finally {
     if (propio) client.release();
+  }
+}
+
+/** Graba un sello HMAC de la cabeza actual. No falla si falta la tabla o el secreto. */
+async function anclarCabeza(client: PoolClient, idRegistro: string | number | null, hashCabeza: string) {
+  if (idRegistro === null) return;
+  // SAVEPOINT: si el sello falla, la transacción de la aprobación sigue viva.
+  await client.query("SAVEPOINT ancla");
+  try {
+    const tabla = await client.query("SELECT to_regclass('public.cadena_anclas') AS t");
+    if (!tabla.rows[0]?.t) {
+      await client.query("RELEASE SAVEPOINT ancla");
+      return;
+    }
+    const total = await client.query("SELECT count(*)::int AS n FROM registro_blockchain");
+    const sello = firmarAncla(idRegistro, hashCabeza, total.rows[0].n);
+    if (!sello) {
+      await client.query("RELEASE SAVEPOINT ancla");
+      return; // sin CADENA_ANCLA_SECRET no se sella
+    }
+    await client.query(
+      "INSERT INTO cadena_anclas (id_registro, hash_cabeza, total_eslabones, hmac) VALUES ($1, $2, $3, $4)",
+      [idRegistro, hashCabeza, total.rows[0].n, sello]
+    );
+    await client.query("RELEASE SAVEPOINT ancla");
+  } catch (e: any) {
+    await client.query("ROLLBACK TO SAVEPOINT ancla").catch(() => {});
+    console.warn("[cadena] no se pudo grabar el ancla:", e?.message || e);
   }
 }
 
@@ -149,7 +204,8 @@ export async function verificarCadena(): Promise<{
   ok: boolean;
   registros: number;
   rotoEn?: number;
-  motivo?: "encadenamiento" | "contenido";
+  motivo?: "encadenamiento" | "contenido" | "anclaje";
+  anclado: boolean;
 }> {
   const pool = getPool();
   const res = await pool.query(
@@ -166,7 +222,7 @@ export async function verificarCadena(): Promise<{
     // 1. Encadenamiento
     const expectPrev = i === 0 ? null : rows[i - 1].hash_registro;
     if (r.prev_hash !== expectPrev) {
-      return { ok: false, registros: rows.length, rotoEn: r.id_registro, motivo: "encadenamiento" };
+      return { ok: false, registros: rows.length, rotoEn: r.id_registro, motivo: "encadenamiento", anclado: false };
     }
 
     // 2. Contenido: recalcular el hash con los mismos campos del insert.
@@ -192,10 +248,38 @@ export async function verificarCadena(): Promise<{
     const v2 = hashRegistro(reg, r.prev_hash, new Date(r.fecha), 2);
     const v1 = hashRegistro(reg, r.prev_hash, new Date(r.fecha), 1);
     if (v2 !== r.hash_registro && v1 !== r.hash_registro) {
-      return { ok: false, registros: rows.length, rotoEn: r.id_registro, motivo: "contenido" };
+      return { ok: false, registros: rows.length, rotoEn: r.id_registro, motivo: "contenido", anclado: false };
     }
   }
-  return { ok: true, registros: rows.length };
+
+  // 3. Anclaje: la cabeza actual debe coincidir con el último sello HMAC.
+  //    Detecta que alguien recalcule los hashes de la cadena (2.1 y 2.2) sin
+  //    conocer el secreto del servidor.
+  let anclado = false;
+  try {
+    const tabla = await pool.query("SELECT to_regclass('public.cadena_anclas') AS t");
+    if (tabla.rows[0]?.t) {
+      const a = await pool.query(
+        "SELECT id_registro, hash_cabeza, total_eslabones, hmac FROM cadena_anclas ORDER BY id_ancla DESC LIMIT 1"
+      );
+      if (a.rows.length > 0) {
+        const ancla = a.rows[0];
+        const ultima = rows[rows.length - 1];
+        const cabezaOk =
+          String(ancla.id_registro) === String(ultima.id_registro) &&
+          ancla.hash_cabeza === ultima.hash_registro &&
+          Number(ancla.total_eslabones) === rows.length;
+        const esperado = firmarAncla(ancla.id_registro, ancla.hash_cabeza, Number(ancla.total_eslabones));
+        if (!cabezaOk || !esperado || esperado !== ancla.hmac) {
+          return { ok: false, registros: rows.length, rotoEn: Number(ultima.id_registro), motivo: "anclaje", anclado: false };
+        }
+        anclado = true;
+      }
+    }
+  } catch (e: any) {
+    console.warn("[cadena] no se pudo verificar el anclaje:", e?.message || e);
+  }
+  return { ok: true, registros: rows.length, anclado };
 }
 
 /** Eventos recientes para el dashboard. */

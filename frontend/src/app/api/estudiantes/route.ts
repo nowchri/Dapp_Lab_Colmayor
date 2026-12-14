@@ -10,7 +10,14 @@ export async function GET() {
   }
   const pool = getPool();
   const r = await pool.query(
-    "SELECT id_perfil, codigo_estudiantil, cedula, nombre_completo, correo_institucional, telefono, rol FROM perfiles WHERE rol = 'estudiante' ORDER BY nombre_completo"
+    `SELECT p.id_perfil, p.codigo_estudiantil, p.cedula, p.nombre_completo, p.correo_institucional,
+            p.telefono, p.rol,
+            i.intentos, i.bloqueado_hasta,
+            (i.bloqueado_hasta IS NOT NULL AND i.bloqueado_hasta > NOW()) AS bloqueado
+       FROM perfiles p
+       LEFT JOIN intentos_login i ON i.correo = p.correo_institucional
+      WHERE p.rol = 'estudiante'
+      ORDER BY p.nombre_completo`
   );
   return NextResponse.json(r.rows);
 }

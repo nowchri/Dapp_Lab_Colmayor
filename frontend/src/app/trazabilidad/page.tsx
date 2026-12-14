@@ -174,6 +174,7 @@ function TrazabilidadContent() {
   const [pagina, setPagina] = useState(1);
   const [total, setTotal] = useState(0);
   const [cadenaOk, setCadenaOk] = useState<boolean | null>(null);
+  const [anclada, setAnclada] = useState<boolean>(false);
   const [totalEslabones, setTotalEslabones] = useState(0);
   const [busqueda, setBusqueda] = useState("");
   const [loading, setLoading] = useState(true);
@@ -189,6 +190,7 @@ function TrazabilidadContent() {
       setItems(d.items || []);
       setTotal(d.total || 0);
       setCadenaOk(d.cadena_ok);
+      setAnclada(!!d.anclado);
       setTotalEslabones(d.total_eslabones || 0);
       if (activo) setActivoInfo(d.activo || null);
     } catch {}
@@ -228,7 +230,7 @@ function TrazabilidadContent() {
             {cadenaOk !== null && (
               cadenaOk ? (
                 <span className="text-xs px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 font-medium">
-                  🔒 Cadena íntegra · {totalEslabones} eslabones
+                  🔒 Cadena íntegra · {totalEslabones} eslabones{anclada ? " · sellada" : ""}
                 </span>
               ) : (
                 <span className="text-xs px-3 py-1 rounded-full bg-rose-100 text-rose-700 font-medium">
