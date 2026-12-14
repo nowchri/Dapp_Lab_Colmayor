@@ -42,6 +42,7 @@ export async function GET(request: NextRequest) {
       // Diagnóstico: qué eslabón y por qué (encadenamiento o contenido alterado)
       roto_en: verif.rotoEn ?? null,
       motivo: verif.motivo ?? null,
+      anclado: verif.anclado,
       activo: detalleActivo,
     });
   } catch (error: any) {

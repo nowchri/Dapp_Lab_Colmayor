@@ -5,7 +5,7 @@ import { getSessionUser } from "@/lib/auth";
 
 /**
  * POST /api/auth/set-password
- * Crea o cambia la contraseña del usuario en sesión (solo admin/monitor).
+ * Crea o cambia la contraseña del usuario en sesión (cualquier rol).
  * Body: { current?, password, password2 }
  * - Sin contraseña previa (primer ingreso): current opcional.
  * - Con contraseña previa (cambio desde perfil): current obligatoria y verificada.
@@ -13,7 +13,7 @@ import { getSessionUser } from "@/lib/auth";
 export async function POST(request: NextRequest) {
   try {
     const usuario = await getSessionUser();
-    if (!usuario || (usuario.rol !== "admin" && usuario.rol !== "monitor")) {
+    if (!usuario) {
       return NextResponse.json({ error: "No autorizado" }, { status: 403 });
     }
     const userId = usuario.id_perfil;
@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
 
     const pool = getPool();
     const r = await pool.query(
-      "SELECT password_hash FROM perfiles WHERE id_perfil = $1 AND rol IN ('admin','monitor')",
+      "SELECT password_hash FROM perfiles WHERE id_perfil = $1",
       [userId]
     );
     if (r.rows.length === 0) {
@@ -37,15 +37,20 @@ export async function POST(request: NextRequest) {
 
     const hashActual = r.rows[0].password_hash;
 
-    // Ya tiene contraseña → pedir la actual para cambiar
-    if (hashActual) {
-      if (!current) {
-        return NextResponse.json({ error: "Debes escribir tu contraseña actual" }, { status: 400 });
-      }
-      const ok = await bcrypt.compare(String(current), hashActual);
-      if (!ok) {
-        return NextResponse.json({ error: "La contraseña actual es incorrecta" }, { status: 401 });
-      }
+    // Con contraseña previa → pedir la actual para cambiar.
+    // Sin contraseña no hay sesión posible: la ruta es /api/auth/primer-ingreso.
+    if (!hashActual) {
+      return NextResponse.json(
+        { error: "Tu cuenta todavía no tiene contraseña. Usá la pantalla de primer ingreso." },
+        { status: 400 }
+      );
+    }
+    if (!current) {
+      return NextResponse.json({ error: "Debes escribir tu contraseña actual" }, { status: 400 });
+    }
+    const ok = await bcrypt.compare(String(current), hashActual);
+    if (!ok) {
+      return NextResponse.json({ error: "La contraseña actual es incorrecta" }, { status: 401 });
     }
 
     const hash = await bcrypt.hash(String(password), 10);

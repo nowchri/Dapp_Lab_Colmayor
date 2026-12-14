@@ -47,6 +47,7 @@ export async function enviarPushPorRoles(roles: string[], payload: PayloadPush):
         }
       }
     }
+    if (enviados > 0) console.log(`[push] enviados ${enviados} de ${subs.rows.length} suscripciones`);
     return enviados;
   } catch (e) {
     console.error("[push/enviarPushPorRoles]", e);

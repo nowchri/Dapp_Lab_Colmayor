@@ -31,20 +31,29 @@ export default function PushNotifier() {
     // No molestar en pantallas de entrada
     if (pathname === "/login" || pathname === "/register" || pathname === "/primer-ingreso") return;
 
-    const decision = localStorage.getItem("pushDecision");
-    if (decision === "si" || decision === "no") return;
+    // Safari/iOS sin PWA instalada no expone Notification: no romper el efecto.
+    if (typeof Notification === "undefined") return;
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
 
+    const decision = localStorage.getItem("pushDecision");
+    if (decision === "si") return;
+    if (decision === "no") {
+      // "Ahora no" no es para siempre: se vuelve a ofrecer pasados 7 días.
+      const cuando = Number(localStorage.getItem("pushDecisionAt") || 0);
+      if (Date.now() - cuando < 7 * 24 * 60 * 60 * 1000) return;
+    }
+
     if (Notification.permission === "granted") {
-      // Ya tiene permiso → suscribirse silenciosamente (sin banner)
-      suscribir().catch(() => {});
+      // Ya tiene permiso → suscribirse silenciosamente (sin banner).
+      // Si falla (sin clave VAPID, sin red), se ofrece el banner para reintentar.
+      suscribir().catch(() => setVisible(true));
       return;
     }
     if (Notification.permission === "default") {
       const t = setTimeout(() => setVisible(true), 1200);
       return () => clearTimeout(t);
     }
-    // "denied" → no mostrar nada
+    // "denied" → no mostrar nada (hay que cambiarlo en el navegador)
   }, [pathname]);
 
   async function suscribir() {
@@ -73,10 +82,12 @@ export default function PushNotifier() {
       setVisible(false);
       if (perm === "granted") {
         localStorage.setItem("pushDecision", "si");
+        localStorage.setItem("pushDecisionAt", String(Date.now()));
         await suscribir();
         toast.success("🔔 Notificaciones activadas — te avisaremos para devolver los préstamos");
       } else {
         localStorage.setItem("pushDecision", "no");
+        localStorage.setItem("pushDecisionAt", String(Date.now()));
         toast("Notificaciones desactivadas — podés activarlas después", { icon: "🔕" });
       }
     } catch (e) {
@@ -85,6 +96,7 @@ export default function PushNotifier() {
       // Si concedió permiso pero falló el guardado, reintentar solo la próxima carga
       if (Notification.permission !== "granted") {
         localStorage.setItem("pushDecision", "no");
+        localStorage.setItem("pushDecisionAt", String(Date.now()));
       } else {
         toast.error("No se pudieron activar las notificaciones — reintentaremos luego");
       }
@@ -95,6 +107,7 @@ export default function PushNotifier() {
 
   function cerrar() {
     localStorage.setItem("pushDecision", "no");
+    localStorage.setItem("pushDecisionAt", String(Date.now()));
     setVisible(false);
   }
 

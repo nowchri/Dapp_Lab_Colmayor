@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
+import { getSessionUser } from "@/lib/auth";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const usuario = await getSessionUser();
+  if (!usuario) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
+
   try {
     const pool = getPool();
     const result = await pool.query(
@@ -22,6 +26,12 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  // Crear activos es tarea del monitor o del admin; no de un estudiante.
+  const usuario = await getSessionUser();
+  if (!usuario || (usuario.rol !== "monitor" && usuario.rol !== "admin")) {
+    return NextResponse.json({ error: "No autorizado" }, { status: 403 });
+  }
+
   try {
     const body = await request.json();
     const { nombre_activo, codigo_qr, id_categoria, id_activo_padre, tipo, observaciones_iniciales, stock_actual } = body;
