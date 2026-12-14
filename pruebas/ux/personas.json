@@ -3,8 +3,8 @@
     "proyecto": "DApp Laboratorio IUCMC — evaluación de usabilidad y accesibilidad con perfiles simulados",
     "proposito": "Simular personas que usan la aplicación (distinta edad, dispositivo y capacidad) y medir si completan su tarea, cuánto tardan, cuántos pasos dan y qué barreras encuentran.",
     "instrumento": "Playwright (playwright-core) + axe-core, orquestado por Hermes Agent (Nous Research) con el modelo DeepSeek",
-    "fecha": "2026-12-04",
-    "commit": "912a172",
+    "fecha": "2026-12-14",
+    "commit": "a3bab7b",
     "nota_limitacion": "Las sesiones las ejecuta un agente automatizado con perfiles que reproducen condiciones de uso. No sustituyen una prueba con usuarios humanos y los tiempos no incluyen el tiempo de decisión humano."
   },
   "tareas": {

@@ -2,6 +2,27 @@ import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 
+// GET /api/push/subscribe — ¿este perfil ya tiene una suscripción guardada?
+// Lo usa PushNotifier para decidir si debe suscribir tras el login (el permiso
+// del navegador se comparte entre cuentas, la suscripción en BD no).
+export async function GET() {
+  const usuario = await getSessionUser();
+  if (!usuario) {
+    return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+  }
+  try {
+    const pool = getPool();
+    const r = await pool.query(
+      "SELECT 1 FROM push_suscripciones WHERE id_perfil = $1 LIMIT 1",
+      [usuario.id_perfil]
+    );
+    return NextResponse.json({ suscripto: (r.rowCount ?? 0) > 0 });
+  } catch (e) {
+    console.error("[push/subscribe GET]", e);
+    return NextResponse.json({ error: "Error" }, { status: 500 });
+  }
+}
+
 // POST /api/push/subscribe — guarda la suscripción Web Push del usuario logueado
 export async function POST(request: NextRequest) {
   const usuario = await getSessionUser();
@@ -27,6 +48,13 @@ export async function POST(request: NextRequest) {
          user_agent = EXCLUDED.user_agent,
          ultimo_uso = NOW()`,
       [usuario.id_perfil, sub.endpoint, sub.keys.p256dh, sub.keys.auth, request.headers.get("user-agent") || null]
+    );
+    // Una sola suscripción vigente por perfil: si cambió de dispositivo o de
+    // endpoint (p. ej. tras rotar VAPID), se descartan las anteriores para no
+    // duplicar avisos ni dejar filas muertas.
+    await pool.query(
+      "DELETE FROM push_suscripciones WHERE id_perfil = $1 AND endpoint <> $2",
+      [usuario.id_perfil, sub.endpoint]
     );
 
     return NextResponse.json({ ok: true });

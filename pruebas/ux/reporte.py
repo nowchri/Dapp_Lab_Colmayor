@@ -307,7 +307,7 @@ def main():
         ),
         (
             "Personas sintéticas (personas.json)",
-            "8 perfiles",
+            "8 perfiles base + matriz de escalado",
             "Edad, dispositivo, capacidad, velocidad de escritura, pausa de decisión y tasa de error de dedo.",
             "Permite comparar el mismo flujo entre un estudiante de 19 años con prisa y un docente de 61 con baja visión.",
             "Los perfiles son una aproximación declarada, no una muestra estadística de la población del laboratorio.",
@@ -360,7 +360,7 @@ def main():
         r,
         7,
         "Qué NO se puede afirmar con esta evidencia",
-        "No es una prueba con usuarios reales ni un estudio con muestra representativa: son 8 perfiles automatizados.\n"
+        f"No es una prueba con usuarios reales ni un estudio con muestra representativa: son {len(ses)} perfiles sintéticos automatizados.\n"
         "Los tiempos excluyen el tiempo de decisión humano; son un piso, no un techo.\n"
         "Con 1 o 2 sesiones por tarea no se pueden hacer pruebas de hipótesis (ANOVA, t de Student, chi-cuadrado).\n"
         "La satisfacción (SUS) no se puede calcular: requiere que una persona responda el cuestionario.",
@@ -733,68 +733,75 @@ def main():
         fila=4,
     )
 
+    reglas_por_sesion = [set(((d.get("axe") or {}).get("reglas") or [])) for d in ses]
+    n_total = len(ses)
+    n_cc = sum(1 for x in reglas_por_sesion if "color-contrast" in x)
+    n_bn = sum(1 for x in reglas_por_sesion if "button-name" in x)
+    n_bn_movil = sum(
+        1 for d, x in zip(ses, reglas_por_sesion)
+        if "button-name" in x and "móvil" in (d.get("etiqueta") or "").lower()
+    )
+    n_sr = sum(1 for x in reglas_por_sesion if "scrollable-region-focusable" in x)
+    ej_sr = ", ".join(
+        f"{d['persona']}/{d['tarea']}" for d, x in zip(ses, reglas_por_sesion)
+        if "scrollable-region-focusable" in x
+    )
+
     hallazgos = [
-        (
-            "Crítica",
-            "Seguridad",
-            "Los estudiantes inician sesión solo con el correo institucional: la ruta de login únicamente verifica contraseña para admin y monitor.",
-            "P1/T1, P2/T9, P7/T9 y P8/T8 entraron con método «solo correo» (campo metodo_login de la hoja Sesiones).",
-            "Exigir contraseña a todos los roles, o un código de un solo uso al correo, antes de habilitar préstamos.",
-        ),
         (
             "Alta",
             "Accesibilidad",
-            "Texto de 10 px en gris claro (text-slate-400) incumple contraste WCAG AA: 29 nodos solo en la pantalla de préstamos.",
-            "axe-core: regla color-contrast, impacto serious, 29 nodos. Ejemplo: <span class=\"text-[10px] text-slate-400 font-mono\">#3b46b114</span> (hash del préstamo).",
+            f"Texto de 10 px en gris claro (text-slate-400) incumple contraste WCAG AA: regla color-contrast en {n_cc} de {n_total} sesiones.",
+            "axe-core: regla color-contrast, impacto serious. Ejemplo: <span class=\"text-[10px] text-slate-400 font-mono\">#3b46b114</span> (hash del préstamo).",
             "Subir el contraste a 4.5:1 (slate-500 o más oscuro) y no bajar de 12 px en texto informativo.",
         ),
         (
             "Alta",
             "Accesibilidad",
-            "El botón de menú del navbar es solo un icono sin nombre accesible: un lector de pantalla lo anuncia como «botón» a secas.",
-            "axe-core: regla button-name en 16 de 54 sesiones, todas con viewport móvil. Nodo: <button class=\"flex items-center gap-1.5 hover:bg-white/10…\">",
+            f"El botón de menú del navbar es solo un icono sin nombre accesible: regla button-name en {n_bn} de {n_total} sesiones ({n_bn_movil} con viewport móvil).",
+            "axe-core: regla button-name. Nodo: <button class=\"flex items-center gap-1.5 hover:bg-white/10…\">",
             "Agregar aria-label=\"Menú\" al botón y mantener el icono visible.",
         ),
         (
             "Alta",
             "Accesibilidad",
-            "El panel de detalle de devoluciones y la lista de reportes tienen scroll propio pero no reciben foco: con teclado no se puede recorrer su contenido.",
-            "axe-core: regla scrollable-region-focusable en 3 sesiones (E32/T5, E35/T5, E53/T10).",
+            f"Paneles con scroll propio (detalle de devoluciones, lista de reportes) que no reciben foco: regla scrollable-region-focusable en {n_sr} sesiones.",
+            f"axe-core: {ej_sr}",
             "Agregar tabindex=\"0\" y role=\"region\" con aria-label a los contenedores con overflow.",
         ),
         (
             "Media",
             "UX",
             "La bolsa de materiales vive en el estado de la pantalla: si la persona sale del inventario sin usar la barra «Ir a solicitar», la selección se pierde.",
-            "P1/T2 y P1/T3 requirieron la barra intermedia; la comprobación por localStorage devolvía 0.",
+            "Observación cualitativa de la ronda base (P1/T2 y P1/T3); no se mide automáticamente en esta corrida.",
             "Persistir la bolsa (localStorage o contexto) igual que hace el escáner QR.",
         ),
         (
             "Media",
             "Contenido",
             "La trazabilidad muestra el hash truncado (0x + 8 caracteres): no se puede copiar completo para cotejarlo fuera de la aplicación.",
-            "P8/T8: la tabla rinde «0x2e2aee39…» y la búsqueda solo funcionó con ese prefijo.",
+            "Observación cualitativa de la ronda base (P8/T8); no se mide automáticamente en esta corrida.",
             "Agregar botón de copiar el hash completo o mostrarlo en el detalle del eslabón.",
         ),
         (
             "Media",
             "Accesibilidad",
-            "Llegar al acordeón de profesores por teclado exige 6 tabulaciones y el foco no siempre es visible con zoom al 150 %.",
-            "P5/T7 (6 Tab hasta el primer profesor) y P4/T4 (6 Tab hasta Aprobar).",
+            "Llegar al acordeón de profesores por teclado exige varias tabulaciones y el foco no siempre es visible con zoom al 150 %.",
+            "Observación cualitativa de la ronda base (P5/T7, P4/T4); no se mide automáticamente en esta corrida.",
             "Añadir enlace de salto al contenido y reforzar el anillo de foco.",
         ),
         (
             "Baja",
             "UX",
             "El botón «Continuar» del login permanece deshabilitado mientras React actualiza el estado: con escritura muy rápida el primer clic no responde y no explica por qué.",
-            "Reproducido al automatizar el ingreso sin pausa entre teclas: el botón seguía disabled.",
+            "Observación cualitativa de la ronda base (al automatizar el ingreso sin pausa); no se mide automáticamente en esta corrida.",
             "Validar el campo en el evento y mostrar el motivo del bloqueo junto al botón.",
         ),
         (
             "Baja",
             "Visual",
             "Los estados del inventario dependen del color además del texto: con deuteranopía los tonos de disponible y prestado se acercan.",
-            "P7/T9 completó la tarea guiándose por el texto del filtro, no por el color de la tarjeta.",
+            "Observación cualitativa de la ronda base (P7/T9); no se mide automáticamente en esta corrida.",
             "Mantener icono y texto en mayúsculas en cada estado (ya iniciado) y no usar color como único indicador.",
         ),
     ]
@@ -809,6 +816,17 @@ def main():
         ws.cell(row=r, column=2).fill = PatternFill("solid", fgColor=color)
         ws.row_dimensions[r].height = 62
         r += 1
+
+    r += 1
+    bloque_texto(
+        ws,
+        r,
+        6,
+        "Hallazgo crítico de la ronda anterior: corregido en esta versión",
+        "En la ronda previa los estudiantes entraban solo con el correo institucional. En esta versión "
+        "(commit a3bab7b) el login exige contraseña a todos los roles y las cuentas sin contraseña pasan "
+        "por /primer-ingreso confirmando su cédula; el hallazgo ya no aplica y se retiró de la lista.",
+    )
 
     # ─────────────────────────── Errores observados ───────────────────────────
     ws = wb.create_sheet("Errores")
@@ -885,8 +903,8 @@ def main():
             r,
             3,
             "Cómo se escribió cada comentario",
-            "Los ocho perfiles P1–P8 tienen comentario redactado a mano a partir de lo observado.\n"
-            "Los perfiles E01–E54 tienen un comentario derivado de sus propias métricas (tiempo, pasos, errores de dedo, "
+            ("Los perfiles base P1–P8 tienen comentario redactado a mano.\n" if any(not p.get("generado") for p in PERSONAS) else "")
+            + f"Los perfiles E01–E{len(ses):02d} tienen un comentario derivado de sus propias métricas (tiempo, pasos, errores de dedo, "
             "capacidad emulada y reglas de accesibilidad incumplidas): describe lo que hizo la sesión, no lo que diría una "
             "persona real. La evidencia verificable está en las hojas Sesiones y Accesibilidad.",
         )

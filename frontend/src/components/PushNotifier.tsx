@@ -1,9 +1,10 @@
 "use client";
 
 // PushNotifier — PWA: activa las notificaciones del celular (recordatorios de devolución).
-// Muestra un banner discreto a usuarios logueados que aún no decidieron.
-// Se re-evalúa en cada cambio de ruta (no solo al recargar).
-import { useEffect, useState } from "react";
+// El permiso del navegador es por origen (no por cuenta), así que la suscripción y la
+// decisión «Ahora no» se gestionan por perfil: en un mismo navegador pueden entrar
+// varias cuentas (estudiante, monitor, admin) y cada una debe quedar suscripta.
+import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import toast from "react-hot-toast";
 
@@ -16,14 +17,29 @@ function urlBase64ToUint8Array(base64: string): Uint8Array {
   return arr;
 }
 
+// ¿La suscripción que ya existe en el navegador se creó con la misma clave VAPID
+// pública que tiene la app ahora? Si las llaves se rotaron, hay que renovarla.
+function mismaClave(sub: PushSubscription, actual: Uint8Array): boolean {
+  const opciones: any = (sub as any).options;
+  const k = opciones?.applicationServerKey;
+  if (!k) return true; // el navegador no expone la opción → asumir que sirve
+  const vieja = new Uint8Array(k);
+  if (vieja.length !== actual.length) return false;
+  for (let i = 0; i < actual.length; i++) if (vieja[i] !== actual[i]) return false;
+  return true;
+}
+
 export default function PushNotifier() {
   const [visible, setVisible] = useState(false);
   const [activando, setActivando] = useState(false);
   const pathname = usePathname();
+  const perfilRef = useRef("anon");
+  const yaRevisado = useRef(false);
 
-  // Re-evaluar en cada navegación: tras el login (sin recargar) debe aparecer
+  // Re-evaluar en cada navegación (tras el login debe revisar la suscripción del perfil).
   useEffect(() => {
     setVisible(false);
+    yaRevisado.current = false;
     if (typeof window === "undefined") return;
 
     const logueado = document.cookie.includes("userRol=");
@@ -35,36 +51,79 @@ export default function PushNotifier() {
     if (typeof Notification === "undefined") return;
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
 
-    const decision = localStorage.getItem("pushDecision");
-    if (decision === "si") return;
-    if (decision === "no") {
-      // "Ahora no" no es para siempre: se vuelve a ofrecer pasados 7 días.
-      const cuando = Number(localStorage.getItem("pushDecisionAt") || 0);
-      if (Date.now() - cuando < 7 * 24 * 60 * 60 * 1000) return;
-    }
+    let cancelado = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
-    if (Notification.permission === "granted") {
-      // Ya tiene permiso → suscribirse silenciosamente (sin banner).
-      // Si falla (sin clave VAPID, sin red), se ofrece el banner para reintentar.
-      suscribir().catch(() => setVisible(true));
-      return;
-    }
-    if (Notification.permission === "default") {
-      const t = setTimeout(() => setVisible(true), 1200);
-      return () => clearTimeout(t);
-    }
-    // "denied" → no mostrar nada (hay que cambiarlo en el navegador)
+    (async () => {
+      // Identificar el perfil actual: la decisión y la suscripción son por cuenta.
+      let perfil = "anon";
+      try {
+        const me = await fetch("/api/auth/me", { cache: "no-store" });
+        if (me.ok) {
+          const j = await me.json();
+          perfil = j?.user?.id_perfil || j?.user?.id || "anon";
+        }
+      } catch {}
+      if (cancelado) return;
+      perfilRef.current = perfil;
+
+      const claveSi = `pushDecision:${perfil}`;
+      const claveNo = `pushDecisionNo:${perfil}`;
+      const claveNoAt = `pushDecisionNoAt:${perfil}`;
+
+      if (Notification.permission === "granted") {
+        // Ya dio permiso en este navegador: mantener suscripto a ESTE perfil sin banner.
+        if (yaRevisado.current) return;
+        yaRevisado.current = true;
+        try {
+          const estado = await fetch("/api/push/subscribe", { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null);
+          if (!estado?.suscripto) await suscribir();
+        } catch (e) {
+          console.error("[push]", e);
+          setVisible(true);
+        }
+        return;
+      }
+
+      if (Notification.permission === "default") {
+        if (localStorage.getItem(claveSi) === "si") return;
+        if (localStorage.getItem(claveNo) === "no") {
+          // "Ahora no" no es para siempre: se vuelve a ofrecer pasados 7 días.
+          const cuando = Number(localStorage.getItem(claveNoAt) || 0);
+          if (Date.now() - cuando < 7 * 24 * 60 * 60 * 1000) return;
+        }
+        timer = setTimeout(() => setVisible(true), 1200);
+      }
+      // "denied" → no mostrar nada (hay que cambiarlo en el navegador)
+    })();
+
+    return () => {
+      cancelado = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [pathname]);
 
   async function suscribir() {
+    const clave = urlBase64ToUint8Array(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "");
     const reg = await navigator.serviceWorker.register("/sw.js");
     await navigator.serviceWorker.ready;
-    // Idempotente: si ya hay suscripción, reutilizarla
-    const existente = await reg.pushManager.getSubscription();
-    const sub = existente || (await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || ""),
-    }));
+    // Idempotente: si ya hay suscripción con la misma clave, reutilizarla.
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && !mismaClave(sub, clave)) {
+      // Suscripción creada con llaves VAPID viejas → renovarla.
+      try {
+        await sub.unsubscribe();
+      } catch {}
+      sub = null;
+    }
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: clave,
+      } as PushSubscriptionOptionsInit);
+    }
     const res = await fetch("/api/push/subscribe", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -81,22 +140,21 @@ export default function PushNotifier() {
       // Siempre cerrar el banner al decidir (acepte o no)
       setVisible(false);
       if (perm === "granted") {
-        localStorage.setItem("pushDecision", "si");
-        localStorage.setItem("pushDecisionAt", String(Date.now()));
+        // Guardar la decisión solo si la suscripción se guardó de verdad.
         await suscribir();
+        localStorage.setItem(`pushDecision:${perfilRef.current}`, "si");
         toast.success("🔔 Notificaciones activadas — te avisaremos para devolver los préstamos");
       } else {
-        localStorage.setItem("pushDecision", "no");
-        localStorage.setItem("pushDecisionAt", String(Date.now()));
+        localStorage.setItem(`pushDecisionNo:${perfilRef.current}`, "no");
+        localStorage.setItem(`pushDecisionNoAt:${perfilRef.current}`, String(Date.now()));
         toast("Notificaciones desactivadas — podés activarlas después", { icon: "🔕" });
       }
     } catch (e) {
       console.error("[push]", e);
       setVisible(false);
-      // Si concedió permiso pero falló el guardado, reintentar solo la próxima carga
       if (Notification.permission !== "granted") {
-        localStorage.setItem("pushDecision", "no");
-        localStorage.setItem("pushDecisionAt", String(Date.now()));
+        localStorage.setItem(`pushDecisionNo:${perfilRef.current}`, "no");
+        localStorage.setItem(`pushDecisionNoAt:${perfilRef.current}`, String(Date.now()));
       } else {
         toast.error("No se pudieron activar las notificaciones — reintentaremos luego");
       }
@@ -106,8 +164,8 @@ export default function PushNotifier() {
   }
 
   function cerrar() {
-    localStorage.setItem("pushDecision", "no");
-    localStorage.setItem("pushDecisionAt", String(Date.now()));
+    localStorage.setItem(`pushDecisionNo:${perfilRef.current}`, "no");
+    localStorage.setItem(`pushDecisionNoAt:${perfilRef.current}`, String(Date.now()));
     setVisible(false);
   }
 
